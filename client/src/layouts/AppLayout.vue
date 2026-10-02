@@ -1,0 +1,88 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { RouterLink, RouterView, useRoute } from 'vue-router'
+import { ArrowLeftRight, ChartNoAxesCombined, CircleHelp, Home, LogOut, Moon, Plus, Settings2, Sun, UserRound, WalletCards } from 'lucide-vue-next'
+import TransactionModal from '../components/TransactionModal.vue'
+import { usePreferencesStore } from '../stores/preferences'
+import { useProfileStore } from '../stores/profile'
+import { useAuthStore } from '../stores/auth'
+
+const route = useRoute()
+const preferences = usePreferencesStore()
+const profile = useProfileStore()
+const auth = useAuthStore()
+const modalOpen = ref(false)
+const title = computed(() => String(route.meta.title || 'Přehled'))
+const nav = [
+  { label: 'Přehled', path: '/', icon: Home },
+  { label: 'Transakce', path: '/transakce', icon: ArrowLeftRight },
+  { label: 'Rozpočty', path: '/rozpocty', icon: WalletCards },
+  { label: 'Přehledy', path: '/prehledy', icon: ChartNoAxesCombined },
+  { label: 'Nastavení', path: '/nastaveni', icon: Settings2 },
+]
+onMounted(() => { void profile.load() })
+</script>
+
+<template>
+  <div class="min-h-screen bg-[#fafafa] text-zinc-900 transition-colors dark:bg-zinc-950 dark:text-zinc-100">
+    <aside class="fixed inset-y-0 left-0 z-20 hidden w-[244px] flex-col border-r border-zinc-200/80 bg-white px-4 py-5 dark:border-zinc-800 dark:bg-zinc-950 md:flex">
+      <RouterLink to="/" class="mb-10 flex items-center gap-3 px-2">
+        <span class="grid size-9 place-items-center rounded-xl bg-zinc-900 text-white dark:bg-white dark:text-zinc-900"><WalletCards :size="19" /></span>
+        <span><span class="block text-[14px] font-semibold tracking-tight">CampusLedger</span><span class="text-[11px] text-zinc-400">Finance pod kontrolou</span></span>
+      </RouterLink>
+      <p class="mb-3 px-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-400">Menu</p>
+      <nav class="space-y-1">
+        <RouterLink v-for="item in nav" :key="item.path" :to="item.path" class="nav-link" active-class="nav-active" :exact-active-class="item.path === '/' ? 'nav-active' : ''">
+          <component :is="item.icon" :size="17" :stroke-width="1.8" /><span>{{ item.label }}</span>
+        </RouterLink>
+      </nav>
+      <div class="mt-auto">
+        <div class="mb-4 rounded-2xl border border-zinc-200 bg-zinc-50 p-3.5 dark:border-zinc-800 dark:bg-zinc-900">
+          <div class="mb-2 flex items-center gap-2 text-xs font-medium"><CircleHelp :size="15" class="text-zinc-400" />Studentský tip</div>
+          <p class="text-[11px] leading-relaxed text-zinc-500">Malé výdaje se rychle nasčítají. Zapisuj je průběžně.</p>
+        </div>
+        <button class="nav-link w-full" @click="preferences.darkMode = !preferences.darkMode">
+          <component :is="preferences.darkMode ? Sun : Moon" :size="17" /><span>{{ preferences.darkMode ? 'Světlý režim' : 'Tmavý režim' }}</span>
+        </button>
+        <div class="mt-4 flex items-center gap-3 border-t border-zinc-100 px-2 pt-4 dark:border-zinc-800">
+          <RouterLink to="/profil" class="flex min-w-0 flex-1 items-center gap-3 rounded-xl p-1 text-left transition hover:bg-zinc-100 dark:hover:bg-zinc-900">
+            <div class="grid size-9 shrink-0 place-items-center overflow-hidden rounded-full bg-zinc-100 text-xs font-semibold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"><img v-if="profile.avatarUrl" :src="profile.avatarUrl" alt="" class="size-full object-cover" /><span v-else>{{ profile.profile?.name.slice(0, 1).toUpperCase() || 'S' }}</span></div>
+            <div class="min-w-0"><p class="truncate text-xs font-medium">{{ profile.profile?.name || 'Student' }}</p><p class="truncate text-[11px] text-zinc-400">{{ profile.profile?.university || 'Osobní rozpočet' }}</p></div>
+          </RouterLink>
+          <button aria-label="Odhlásit se" title="Odhlásit se" class="ml-auto rounded-lg p-2 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-white" @click="auth.logout(); $router.replace('/prihlaseni')"><LogOut :size="16" /></button>
+        </div>
+      </div>
+    </aside>
+
+    <div class="md:pl-[244px]">
+      <header class="sticky top-0 z-10 border-b border-zinc-200/70 bg-[#fafafa]/85 px-5 backdrop-blur-xl dark:border-zinc-800 dark:bg-zinc-950/85 md:px-10">
+        <div class="mx-auto flex h-[68px] max-w-[1160px] items-center justify-between">
+          <div><p class="text-[11px] text-zinc-400">Osobní finance <span class="px-1">/</span> <span class="text-zinc-600 dark:text-zinc-300">{{ title }}</span></p><h1 class="mt-0.5 text-[15px] font-semibold tracking-tight">{{ title }}</h1></div>
+          <div class="flex items-center gap-2">
+            <button aria-label="Přepnout vzhled" class="grid size-9 place-items-center rounded-xl text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 md:hidden" @click="preferences.darkMode = !preferences.darkMode"><component :is="preferences.darkMode ? Sun : Moon" :size="17" /></button>
+            <button class="hidden items-center gap-2 rounded-xl bg-zinc-900 px-3.5 py-2.5 text-xs font-medium text-white transition hover:bg-zinc-700 dark:bg-white dark:text-zinc-900 sm:flex" @click="modalOpen = true"><Plus :size="15" /> Přidat transakci</button>
+          </div>
+        </div>
+      </header>
+
+      <main class="mx-auto max-w-[1160px] px-5 pb-28 pt-7 md:px-10 md:pb-10 md:pt-9">
+        <RouterView v-slot="{ Component }"><component :is="Component" @add-transaction="modalOpen = true" /></RouterView>
+      </main>
+    </div>
+
+    <nav class="fixed inset-x-0 bottom-0 z-30 grid h-[72px] grid-cols-7 items-center border-t border-zinc-200/90 bg-white/95 px-1 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl dark:border-zinc-800 dark:bg-zinc-950/95 md:hidden">
+      <RouterLink v-for="item in nav.slice(0, 3)" :key="item.path" :to="item.path" class="mobile-nav" active-class="mobile-active" :exact-active-class="item.path === '/' ? 'mobile-active' : ''"><component :is="item.icon" :size="19" /><span>{{ item.label }}</span></RouterLink>
+      <button aria-label="Přidat transakci" class="mx-auto grid size-12 -translate-y-3 place-items-center rounded-2xl bg-zinc-900 text-white shadow-lg shadow-zinc-900/20 dark:bg-white dark:text-zinc-900" @click="modalOpen = true"><Plus :size="23" /></button>
+      <RouterLink v-for="item in nav.slice(3, 5)" :key="item.path" :to="item.path" class="mobile-nav" active-class="mobile-active"><component :is="item.icon" :size="19" /><span>{{ item.label }}</span></RouterLink>
+      <RouterLink to="/profil" class="mobile-nav" active-class="mobile-active"><component :is="UserRound" :size="19" /><span>Profil</span></RouterLink>
+    </nav>
+    <TransactionModal :open="modalOpen" @close="modalOpen = false" />
+  </div>
+</template>
+
+<style scoped>
+.nav-link { @apply flex items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] font-medium text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-white; }
+.nav-active { @apply bg-zinc-100 text-zinc-900 dark:bg-zinc-900 dark:text-white; }
+.mobile-nav { @apply flex flex-col items-center justify-center gap-1 whitespace-nowrap text-[8px] font-medium text-zinc-400; }
+.mobile-active { @apply text-zinc-900 dark:text-white; }
+</style>

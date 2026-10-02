@@ -1,0 +1,127 @@
+import axios from 'axios'
+import type {
+  BudgetLimit,
+  AuthResponse,
+  Category,
+  CategoryStat,
+  DailyBudget,
+  RecurringBill,
+  Summary,
+  StudentProfile,
+  StudentProfileDraft,
+  Transaction,
+  TransactionDraft,
+  WeeklyStat,
+  RecurringBillDraft,
+  RegisterDraft,
+  WalletBalances,
+} from '../types/budget'
+
+const api = axios.create({
+  baseURL: import.meta.env.VITE_API_URL
+    ?? (import.meta.env.VITE_API_HOST
+      ? `https://${import.meta.env.VITE_API_HOST}/api`
+      : undefined)
+    ?? `${window.location.protocol}//${window.location.hostname}:8000/api`,
+  headers: { 'Content-Type': 'application/json' },
+})
+
+export const budgetApi = {
+  async login(email: string, password: string) {
+    return (await api.post<AuthResponse>('/auth/login', { email, password })).data
+  },
+  async register(payload: RegisterDraft) {
+    return (await api.post<AuthResponse>('/auth/register', payload)).data
+  },
+  async currentUser() {
+    return (await api.get<StudentProfile>('/auth/me')).data
+  },
+  setAuthToken(token: string | null) {
+    if (token) api.defaults.headers.common.Authorization = `Bearer ${token}`
+    else delete api.defaults.headers.common.Authorization
+  },
+  async summary() {
+    return (await api.get<Summary>('/summary')).data
+  },
+  async dailyBudget() {
+    return (await api.get<DailyBudget>('/daily-budget')).data
+  },
+  async updateWalletBalance(balances: WalletBalances) {
+    return (await api.put<DailyBudget>('/wallet', balances)).data
+  },
+  async transactions(params: Record<string, string | number | undefined> = {}) {
+    return (await api.get<Transaction[]>('/transactions', { params })).data
+  },
+  async createTransaction(payload: TransactionDraft) {
+    return (await api.post<Transaction>('/transactions', payload)).data
+  },
+  async updateTransaction(id: number, payload: TransactionDraft) {
+    return (await api.put<Transaction>(`/transactions/${id}`, payload)).data
+  },
+  async deleteTransaction(id: number) {
+    await api.delete(`/transactions/${id}`)
+  },
+  async categories() {
+    return (await api.get<Category[]>('/categories')).data
+  },
+  async budgets() {
+    return (await api.get<BudgetLimit[]>('/budgets')).data
+  },
+  async updateBudget(categoryId: number, monthly_limit: number) {
+    return (await api.put<BudgetLimit>(`/budgets/${categoryId}`, { monthly_limit })).data
+  },
+  async recurringBills() {
+    return (await api.get<RecurringBill[]>('/recurring-bills')).data
+  },
+  async updateRecurringBill(id: number, active: boolean, last_paid: string | null) {
+    return (await api.patch<RecurringBill>(`/recurring-bills/${id}`, { active, last_paid })).data
+  },
+  async createRecurringBill(payload: Omit<RecurringBillDraft, 'last_paid'>) {
+    return (await api.post<RecurringBill>('/recurring-bills', payload)).data
+  },
+  async replaceRecurringBill(id: number, payload: RecurringBillDraft) {
+    return (await api.put<RecurringBill>(`/recurring-bills/${id}`, payload)).data
+  },
+  async deleteRecurringBill(id: number) {
+    await api.delete(`/recurring-bills/${id}`)
+  },
+  async profile() {
+    return (await api.get<StudentProfile>('/profile')).data
+  },
+  async updateProfile(payload: StudentProfileDraft) {
+    return (await api.put<StudentProfile>('/profile', payload)).data
+  },
+  async uploadAvatar(file: File) {
+    const form = new FormData()
+    form.append('file', file)
+    return (await api.post<StudentProfile>('/profile/avatar', form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    })).data
+  },
+  async deleteAvatar() {
+    return (await api.delete<StudentProfile>('/profile/avatar')).data
+  },
+  mediaUrl(path: string | null) {
+    if (!path) return ''
+    const base = api.defaults.baseURL ?? ''
+    return `${base.replace(/\/api\/?$/, '')}${path}`
+  },
+  async categoryStats() {
+    return (await api.get<CategoryStat[]>('/stats/categories')).data
+  },
+  async weeklyStats() {
+    return (await api.get<WeeklyStat[]>('/stats/weekly')).data
+  },
+  exportUrl(format: 'csv' | 'json') {
+    return `${api.defaults.baseURL}/export/${format}`
+  },
+  async downloadExport(format: 'csv' | 'json') {
+    const response = await api.get<Blob>(`/export/${format}`, { responseType: 'blob' })
+    const url = URL.createObjectURL(response.data)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `rozpocet.${format}`
+    link.click()
+    URL.revokeObjectURL(url)
+  },
+}

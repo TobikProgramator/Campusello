@@ -1,0 +1,72 @@
+from __future__ import annotations
+
+from datetime import date
+from typing import Optional
+
+from sqlalchemy import Boolean, Date, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from .database import Base
+
+
+class Category(Base):
+    __tablename__ = "categories"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(80), unique=True, index=True)
+    kind: Mapped[str] = mapped_column(String(10), index=True)
+    color: Mapped[str] = mapped_column(String(20), default="zinc")
+    transactions: Mapped[list["Transaction"]] = relationship(back_populates="category")
+    budget_limits: Mapped[list["BudgetLimit"]] = relationship(back_populates="category")
+
+
+class Transaction(Base):
+    __tablename__ = "transactions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    amount: Mapped[int] = mapped_column(Integer)
+    kind: Mapped[str] = mapped_column(String(10), index=True)
+    note: Mapped[str] = mapped_column(String(160), default="")
+    payment_method: Mapped[str] = mapped_column(String(20), default="Karta")
+    date: Mapped[date] = mapped_column(Date, index=True)
+    category_id: Mapped[int] = mapped_column(ForeignKey("categories.id", ondelete="RESTRICT"))
+    user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), index=True)
+    category: Mapped[Category] = relationship(back_populates="transactions")
+
+
+class BudgetLimit(Base):
+    __tablename__ = "student_budget_limits"
+    __table_args__ = (UniqueConstraint("user_id", "category_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    category_id: Mapped[int] = mapped_column(ForeignKey("categories.id", ondelete="CASCADE"))
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    monthly_limit: Mapped[int] = mapped_column(Integer)
+    category: Mapped[Category] = relationship(back_populates="budget_limits")
+
+
+class RecurringBill(Base):
+    __tablename__ = "recurring_bills"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(100))
+    amount: Mapped[int] = mapped_column(Integer)
+    due_day: Mapped[int] = mapped_column(Integer)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    last_paid: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), index=True)
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(String(254), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    wallet_balance: Mapped[int] = mapped_column(Integer, default=0)
+    card_balance: Mapped[int] = mapped_column(Integer, default=0)
+    cash_balance: Mapped[int] = mapped_column(Integer, default=0)
+    name: Mapped[str] = mapped_column(String(100), default="Student")
+    university: Mapped[str] = mapped_column(String(160), default="")
+    study_program: Mapped[str] = mapped_column(String(160), default="")
+    avatar_url: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
