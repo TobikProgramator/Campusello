@@ -27,6 +27,9 @@ const api = axios.create({
 })
 
 export const budgetApi = {
+  async loginWithGoogle(credential: string) {
+    return (await api.post<AuthResponse>('/auth/google', { credential })).data
+  },
   async login(email: string, password: string) {
     return (await api.post<AuthResponse>('/auth/login', { email, password })).data
   },
@@ -103,6 +106,7 @@ export const budgetApi = {
   },
   mediaUrl(path: string | null) {
     if (!path) return ''
+    if (path.startsWith('http://') || path.startsWith('https://')) return path
     const base = api.defaults.baseURL ?? ''
     return `${base.replace(/\/api\/?$/, '')}${path}`
   },

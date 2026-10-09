@@ -43,9 +43,19 @@ npm run dev
 
 The client runs at `http://localhost:5173`; the API and interactive docs are at
 `http://localhost:8000` and `http://localhost:8000/docs`. SQLite is stored in
-`server/budget.db`. Create an account in the app to get private transactions,
-budgets, recurring payments, profile and avatar storage. Set `VITE_API_URL` to
-override the API URL.
+`server/budget.db`.
+
+### Google OAuth Configuration
+
+CampusLedger uses Google OAuth via Google Identity Services for authentication.
+
+1. Go to [Google Cloud Console](https://console.cloud.google.com/) > **APIs & Services** > **Credentials**.
+2. Create an **OAuth 2.0 Client ID** of type **Web application**.
+3. Under **Authorized JavaScript origins**, add:
+   - `http://localhost:5173` (and your production frontend URL when deployed)
+4. Set the Client ID in:
+   - `client/.env`: `VITE_GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com`
+   - `server/.env`: `GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com`
 
 ## Install on a phone
 

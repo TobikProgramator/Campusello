@@ -62,7 +62,8 @@ class User(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     email: Mapped[str] = mapped_column(String(254), unique=True, index=True)
-    password_hash: Mapped[str] = mapped_column(String(255))
+    password_hash: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    google_id: Mapped[Optional[str]] = mapped_column(String(255), unique=True, index=True, nullable=True)
     wallet_balance: Mapped[int] = mapped_column(Integer, default=0)
     card_balance: Mapped[int] = mapped_column(Integer, default=0)
     cash_balance: Mapped[int] = mapped_column(Integer, default=0)

@@ -20,7 +20,13 @@ from PIL import Image, UnidentifiedImageError
 from sqlalchemy import case, func, inspect, or_, select, text, update
 from sqlalchemy.orm import Session, joinedload
 
-from .auth import create_access_token, get_current_user, hash_password, verify_password
+from .auth import (
+    create_access_token,
+    get_current_user,
+    hash_password,
+    verify_google_credential,
+    verify_password,
+)
 from .database import Base, SessionLocal, engine, get_db
 from .models import BudgetLimit, Category, RecurringBill, Transaction, User
 from .schemas import (
@@ -29,6 +35,7 @@ from .schemas import (
     CategoryStat,
     DailyBudgetOut,
     AuthResponse,
+    GoogleAuthRequest,
     LoginRequest,
     RegisterRequest,
     RecurringBillOut,
@@ -87,6 +94,11 @@ def migrate_legacy_columns() -> None:
             connection.execute(
                 text("UPDATE users SET card_balance = wallet_balance")
             )
+        if "google_id" not in user_columns:
+            connection.execute(
+                text("ALTER TABLE users ADD COLUMN google_id VARCHAR(255)")
+            )
+            user_columns.add("google_id")
 
 
 User.__table__.create(bind=engine, checkfirst=True)
@@ -223,11 +235,50 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
     return AuthResponse(access_token=create_access_token(user.id), user=user)
 
 
+@app.post("/api/auth/google", response_model=AuthResponse)
+def google_auth(payload: GoogleAuthRequest, db: Session = Depends(get_db)):
+    claims = verify_google_credential(payload.credential)
+    google_id = str(claims.get("sub", "")).strip()
+    email = str(claims.get("email", "")).strip().lower()
+    if not google_id or not email:
+        raise HTTPException(status_code=400, detail="Neplatný profil z Google účtu.")
+
+    name = claims.get("name") or claims.get("given_name") or email.split("@")[0]
+    picture = claims.get("picture")
+
+    user = db.scalar(select(User).where(User.google_id == google_id))
+    if user is None:
+        user = db.scalar(select(User).where(User.email == email))
+        if user is not None:
+            user.google_id = google_id
+            if picture and not user.avatar_url:
+                user.avatar_url = picture
+            db.commit()
+
+    if user is None:
+        user = User(
+            email=email,
+            google_id=google_id,
+            password_hash="!oauth_google",
+            name=str(name)[:100],
+            avatar_url=picture,
+            university="",
+            study_program="",
+        )
+        db.add(user)
+        db.flush()
+        legacy_bills_migrated = migrate_legacy_data(db, user)
+        db.commit()
+        seed_user_defaults(db, user.id, include_bills=not legacy_bills_migrated)
+
+    return AuthResponse(access_token=create_access_token(user.id), user=user)
+
+
 @app.post("/api/auth/login", response_model=AuthResponse)
 def login(payload: LoginRequest, db: Session = Depends(get_db)):
     email = payload.email
     user = db.scalar(select(User).where(User.email == email))
-    if user is None or not verify_password(payload.password, user.password_hash):
+    if user is None or not verify_password(payload.password, user.password_hash or ""):
         raise HTTPException(status_code=401, detail="E-mail nebo heslo není správné.")
     return AuthResponse(access_token=create_access_token(user.id), user=user)
 

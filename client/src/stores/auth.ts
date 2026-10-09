@@ -75,6 +75,23 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  async function loginWithGoogle(credential: string) {
+    loading.value = true
+    error.value = ''
+    try {
+      const result = await budgetApi.loginWithGoogle(credential)
+      clearAccountData()
+      setToken(result.access_token)
+      user.value = result.user
+      initialized.value = true
+    } catch (err: any) {
+      error.value = err?.response?.data?.detail || 'Přihlášení přes Google se nezdařilo.'
+      throw new Error(error.value)
+    } finally {
+      loading.value = false
+    }
+  }
+
   function logout() {
     setToken(null)
     user.value = null
@@ -82,5 +99,5 @@ export const useAuthStore = defineStore('auth', () => {
     clearAccountData()
   }
 
-  return { token, user, initialized, loading, error, authenticated, login, register, restore, logout }
+  return { token, user, initialized, loading, error, authenticated, login, register, loginWithGoogle, restore, logout }
 })

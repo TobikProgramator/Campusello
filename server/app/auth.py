@@ -1,7 +1,11 @@
 import os
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Optional
 
+from dotenv import load_dotenv
+from google.auth.transport import requests as google_requests
+from google.oauth2 import id_token
 import jwt
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -11,12 +15,32 @@ from sqlalchemy.orm import Session
 from .database import get_db
 from .models import User
 
+load_dotenv()
+load_dotenv(Path(__file__).resolve().parents[1] / ".env")
+load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
 password_hash = PasswordHash.recommended()
 bearer_scheme = HTTPBearer(auto_error=False)
 JWT_SECRET = os.getenv("JWT_SECRET", "local-development-secret-change-before-deploying")
 JWT_ALGORITHM = "HS256"
 TOKEN_TTL = timedelta(days=7)
+GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "").strip()
+
+
+def verify_google_credential(credential: str) -> dict:
+    try:
+        audience = GOOGLE_CLIENT_ID if GOOGLE_CLIENT_ID else None
+        claims = id_token.verify_oauth2_token(
+            credential, google_requests.Request(), audience=audience
+        )
+        if claims.get("iss") not in ["accounts.google.com", "https://accounts.google.com"]:
+            raise ValueError("Neplatný vydavatel Google tokenu.")
+        return claims
+    except Exception as exc:
+        raise HTTPException(
+            status_code=401,
+            detail=f"Ověření Google účtu se nezdařilo: {str(exc)}",
+        )
 
 
 def hash_password(password: str) -> str:
