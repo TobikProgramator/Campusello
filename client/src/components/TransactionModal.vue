@@ -78,7 +78,7 @@ async function submit() {
 
           <form class="space-y-4" @submit.prevent="submit">
             <label class="block text-sm font-medium text-zinc-700 dark:text-zinc-300">Částka
-              <div class="mt-1.5 flex items-center rounded-xl border border-zinc-200 bg-white px-3 dark:border-zinc-700 dark:bg-zinc-950">
+              <div class="mt-1.5 flex items-center rounded-xl border border-zinc-200 bg-white px-3 transition focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500/20 dark:border-zinc-700 dark:bg-zinc-950">
                 <input v-model="amount" autofocus required min="1" type="number" inputmode="numeric" placeholder="0" class="w-full border-0 bg-transparent py-3 text-lg font-semibold outline-none dark:text-white" />
                 <span class="text-sm text-zinc-400">Kč</span>
               </div>
@@ -103,7 +103,7 @@ async function submit() {
               </label>
             </div>
             <p v-if="formError" role="alert" class="text-sm text-rose-600">{{ formError }}</p>
-            <button :disabled="saving" class="w-full rounded-xl bg-zinc-900 py-3 text-sm font-semibold text-white transition hover:bg-zinc-700 disabled:opacity-50 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200">{{ saving ? 'Ukládám…' : 'Uložit transakci' }}</button>
+            <button :disabled="saving" class="w-full rounded-xl bg-blue-600 py-3 text-sm font-semibold text-white shadow-sm shadow-blue-500/25 transition hover:bg-blue-700 disabled:opacity-50 dark:bg-blue-600 dark:hover:bg-blue-500">{{ saving ? 'Ukládám…' : 'Uložit transakci' }}</button>
           </form>
         </section>
       </div>
@@ -112,7 +112,7 @@ async function submit() {
 </template>
 
 <style scoped>
-.field { @apply w-full rounded-xl border border-zinc-200 bg-white px-3 py-3 text-sm outline-none transition focus:border-zinc-400 dark:border-zinc-700 dark:bg-zinc-950 dark:text-white; }
+.field { @apply w-full rounded-xl border border-zinc-200 bg-white px-3 py-3 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-zinc-700 dark:bg-zinc-950 dark:text-white; }
 .modal-enter-active, .modal-leave-active { transition: opacity .18s ease; }
 .modal-enter-from, .modal-leave-to { opacity: 0; }
 </style>

@@ -14,6 +14,8 @@ import type {
   WeeklyStat,
   RecurringBillDraft,
   RegisterDraft,
+  SavingsGoal,
+  SavingsGoalDraft,
   WalletBalances,
 } from '../types/budget'
 
@@ -70,8 +72,26 @@ export const budgetApi = {
   async budgets() {
     return (await api.get<BudgetLimit[]>('/budgets')).data
   },
+  async createBudget(categoryId: number, monthly_limit: number) {
+    return (await api.post<BudgetLimit>('/budgets', { category_id: categoryId, monthly_limit })).data
+  },
   async updateBudget(categoryId: number, monthly_limit: number) {
     return (await api.put<BudgetLimit>(`/budgets/${categoryId}`, { monthly_limit })).data
+  },
+  async deleteBudget(categoryId: number) {
+    await api.delete(`/budgets/${categoryId}`)
+  },
+  async savingsGoals() {
+    return (await api.get<SavingsGoal[]>('/savings-goals')).data
+  },
+  async createSavingsGoal(payload: SavingsGoalDraft) {
+    return (await api.post<SavingsGoal>('/savings-goals', payload)).data
+  },
+  async updateSavingsGoal(id: number, payload: SavingsGoalDraft) {
+    return (await api.put<SavingsGoal>(`/savings-goals/${id}`, payload)).data
+  },
+  async deleteSavingsGoal(id: number) {
+    await api.delete(`/savings-goals/${id}`)
   },
   async recurringBills() {
     return (await api.get<RecurringBill[]>('/recurring-bills')).data
@@ -93,6 +113,9 @@ export const budgetApi = {
   },
   async updateProfile(payload: StudentProfileDraft) {
     return (await api.put<StudentProfile>('/profile', payload)).data
+  },
+  async deleteAccount() {
+    await api.delete('/profile')
   },
   async uploadAvatar(file: File) {
     const form = new FormData()

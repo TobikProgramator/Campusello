@@ -17,7 +17,7 @@ export default defineConfig({
         name: 'CampusLedger',
         short_name: 'CampusLedger',
         description: 'Studentský přehled osobních financí.',
-        theme_color: '#fafafa',
+        theme_color: '#2563eb',
         background_color: '#fafafa',
         display: 'standalone',
         start_url: '/',

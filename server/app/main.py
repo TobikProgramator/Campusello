@@ -28,8 +28,9 @@ from .auth import (
     verify_password,
 )
 from .database import Base, SessionLocal, engine, get_db
-from .models import BudgetLimit, Category, RecurringBill, Transaction, User
+from .models import BudgetLimit, Category, RecurringBill, SavingsGoal, Transaction, User
 from .schemas import (
+    BudgetCreate,
     BudgetOut,
     BudgetUpdate,
     CategoryStat,
@@ -42,6 +43,9 @@ from .schemas import (
     RecurringBillCreate,
     RecurringBillPaymentUpdate,
     RecurringBillUpdate,
+    SavingsGoalCreate,
+    SavingsGoalOut,
+    SavingsGoalUpdate,
     SummaryOut,
     StudentProfileOut,
     StudentProfileUpdate,
@@ -99,9 +103,15 @@ def migrate_legacy_columns() -> None:
                 text("ALTER TABLE users ADD COLUMN google_id VARCHAR(255)")
             )
             user_columns.add("google_id")
+        if "expected_income" not in user_columns:
+            connection.execute(
+                text("ALTER TABLE users ADD COLUMN expected_income INTEGER NOT NULL DEFAULT 0")
+            )
+            user_columns.add("expected_income")
 
 
 User.__table__.create(bind=engine, checkfirst=True)
+SavingsGoal.__table__.create(bind=engine, checkfirst=True)
 migrate_legacy_columns()
 Base.metadata.create_all(bind=engine)
 with SessionLocal() as startup_db:
@@ -361,6 +371,22 @@ def delete_profile_avatar(db: Session = Depends(get_db), user: User = Depends(ge
     return user
 
 
+@app.delete("/api/profile", status_code=204)
+def delete_account(
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    if user.avatar_url:
+        remove_avatar_file(user.avatar_url)
+    db.execute(text("DELETE FROM transactions WHERE user_id = :uid"), {"uid": user.id})
+    db.execute(text("DELETE FROM recurring_bills WHERE user_id = :uid"), {"uid": user.id})
+    db.execute(text("DELETE FROM student_budget_limits WHERE user_id = :uid"), {"uid": user.id})
+    db.execute(text("DELETE FROM savings_goals WHERE user_id = :uid"), {"uid": user.id})
+    db.delete(user)
+    db.commit()
+    return Response(status_code=204)
+
+
 @app.get("/api/categories")
 def list_categories(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     return db.scalars(select(Category).order_by(Category.kind, Category.name)).all()
@@ -552,13 +578,15 @@ def daily_budget(db: Session = Depends(get_db), user: User = Depends(get_current
         if bill.last_paid is None or (bill.last_paid.year, bill.last_paid.month) != (today.year, today.month)
     )
     remaining_days = monthrange(today.year, today.month)[1] - today.day + 1
+    expected_inc = getattr(user, "expected_income", 0) or 0
     return DailyBudgetOut(
         balance=balance,
         card_balance=user.card_balance,
         cash_balance=user.cash_balance,
         unpaid_fixed_expenses=unpaid,
+        expected_income=expected_inc,
         remaining_days=remaining_days,
-        daily_limit=math.floor((balance - unpaid) / remaining_days),
+        daily_limit=math.floor((balance - unpaid + expected_inc) / remaining_days),
     )
 
 
@@ -571,6 +599,8 @@ def update_wallet(
     user.card_balance = payload.card_balance
     user.cash_balance = payload.cash_balance
     user.wallet_balance = payload.card_balance + payload.cash_balance
+    if payload.expected_income is not None:
+        user.expected_income = payload.expected_income
     db.commit()
     db.refresh(user)
     return daily_budget(db, user)
@@ -580,6 +610,7 @@ def update_wallet(
 def list_budgets(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     today = date.today()
     start = today.replace(day=1)
+    total_days = monthrange(today.year, today.month)[1]
     rows = db.execute(
         select(BudgetLimit, Category)
         .join(Category)
@@ -597,15 +628,51 @@ def list_budgets(db: Session = Depends(get_db), user: User = Depends(get_current
                 Transaction.date <= today,
             )
         ) or 0
+        spent_today = db.scalar(
+            select(func.coalesce(func.sum(Transaction.amount), 0)).where(
+                Transaction.category_id == category.id,
+                Transaction.user_id == user.id,
+                Transaction.kind == "expense",
+                Transaction.date == today,
+            )
+        ) or 0
+        daily_lim = math.floor(budget.monthly_limit / total_days)
         result.append(
             BudgetOut(
                 category_id=category.id,
                 category=category.name,
                 monthly_limit=budget.monthly_limit,
                 spent=spent,
+                spent_today=spent_today,
+                daily_limit=daily_lim,
             )
         )
     return result
+
+
+@app.post("/api/budgets", response_model=BudgetOut, status_code=201)
+def create_budget(
+    payload: BudgetCreate,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    category = db.get(Category, payload.category_id)
+    if category is None or category.kind != "expense":
+        raise HTTPException(status_code=404, detail="Výdajová kategorie nebyla nalezena.")
+    budget = db.scalar(
+        select(BudgetLimit).where(
+            BudgetLimit.user_id == user.id, BudgetLimit.category_id == payload.category_id
+        )
+    )
+    if budget is None:
+        budget = BudgetLimit(
+            user_id=user.id, category_id=payload.category_id, monthly_limit=payload.monthly_limit
+        )
+        db.add(budget)
+    else:
+        budget.monthly_limit = payload.monthly_limit
+    db.commit()
+    return next(row for row in list_budgets(db, user) if row.category_id == payload.category_id)
 
 
 @app.put("/api/budgets/{category_id}", response_model=BudgetOut)
@@ -632,6 +699,87 @@ def update_budget(
         budget.monthly_limit = payload.monthly_limit
     db.commit()
     return next(row for row in list_budgets(db, user) if row.category_id == category_id)
+
+
+@app.delete("/api/budgets/{category_id}", status_code=204)
+def delete_budget(
+    category_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    budget = db.scalar(
+        select(BudgetLimit).where(
+            BudgetLimit.user_id == user.id, BudgetLimit.category_id == category_id
+        )
+    )
+    if budget is None:
+        raise HTTPException(status_code=404, detail="Rozpočet nebyl nalezen.")
+    db.delete(budget)
+    db.commit()
+    return Response(status_code=204)
+
+
+@app.get("/api/savings-goals", response_model=list[SavingsGoalOut])
+def list_savings_goals(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    return db.scalars(
+        select(SavingsGoal).where(SavingsGoal.user_id == user.id).order_by(SavingsGoal.id)
+    ).all()
+
+
+@app.post("/api/savings-goals", response_model=SavingsGoalOut, status_code=201)
+def create_savings_goal(
+    payload: SavingsGoalCreate,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    goal = SavingsGoal(
+        user_id=user.id,
+        name=payload.name.strip(),
+        target_amount=payload.target_amount,
+        current_amount=payload.current_amount,
+        color=payload.color,
+    )
+    db.add(goal)
+    db.commit()
+    db.refresh(goal)
+    return goal
+
+
+@app.put("/api/savings-goals/{goal_id}", response_model=SavingsGoalOut)
+def update_savings_goal(
+    goal_id: int,
+    payload: SavingsGoalUpdate,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    goal = db.scalar(
+        select(SavingsGoal).where(SavingsGoal.id == goal_id, SavingsGoal.user_id == user.id)
+    )
+    if goal is None:
+        raise HTTPException(status_code=404, detail="Spořicí cíl nebyl nalezen.")
+    goal.name = payload.name.strip()
+    goal.target_amount = payload.target_amount
+    goal.current_amount = payload.current_amount
+    goal.color = payload.color
+    db.commit()
+    db.refresh(goal)
+    return goal
+
+
+@app.delete("/api/savings-goals/{goal_id}", status_code=204)
+def delete_savings_goal(
+    goal_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    goal = db.scalar(
+        select(SavingsGoal).where(SavingsGoal.id == goal_id, SavingsGoal.user_id == user.id)
+    )
+    if goal is None:
+        raise HTTPException(status_code=404, detail="Spořicí cíl nebyl nalezen.")
+    db.delete(goal)
+    db.commit()
+    return Response(status_code=204)
 
 
 @app.get("/api/recurring-bills", response_model=list[RecurringBillOut])

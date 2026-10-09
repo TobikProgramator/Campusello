@@ -16,4 +16,4 @@
 body { margin: 0; min-width: 320px; min-height: 100vh; }
 button, input, select { font: inherit; }
 button { cursor: pointer; }
-::selection { background: #d4d4d8; color: #18181b; }
+::selection { background: #bfdbfe; color: #1e3a8a; }

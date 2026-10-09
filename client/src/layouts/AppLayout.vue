@@ -27,7 +27,7 @@ onMounted(() => { void profile.load() })
   <div class="min-h-screen bg-[#fafafa] text-zinc-900 transition-colors dark:bg-zinc-950 dark:text-zinc-100">
     <aside class="fixed inset-y-0 left-0 z-20 hidden w-[244px] flex-col border-r border-zinc-200/80 bg-white px-4 py-5 dark:border-zinc-800 dark:bg-zinc-950 md:flex">
       <RouterLink to="/" class="mb-10 flex items-center gap-3 px-2">
-        <span class="grid size-9 place-items-center rounded-xl bg-zinc-900 text-white dark:bg-white dark:text-zinc-900"><WalletCards :size="19" /></span>
+        <span class="grid size-9 place-items-center rounded-xl bg-blue-600 text-white shadow-md shadow-blue-500/25"><WalletCards :size="19" /></span>
         <span><span class="block text-[14px] font-semibold tracking-tight">CampusLedger</span><span class="text-[11px] text-zinc-400">Finance pod kontrolou</span></span>
       </RouterLink>
       <p class="mb-3 px-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-400">Menu</p>
@@ -37,9 +37,9 @@ onMounted(() => { void profile.load() })
         </RouterLink>
       </nav>
       <div class="mt-auto">
-        <div class="mb-4 rounded-2xl border border-zinc-200 bg-zinc-50 p-3.5 dark:border-zinc-800 dark:bg-zinc-900">
-          <div class="mb-2 flex items-center gap-2 text-xs font-medium"><CircleHelp :size="15" class="text-zinc-400" />Studentský tip</div>
-          <p class="text-[11px] leading-relaxed text-zinc-500">Malé výdaje se rychle nasčítají. Zapisuj je průběžně.</p>
+        <div class="mb-4 rounded-2xl border border-blue-100 bg-blue-50/70 p-3.5 dark:border-blue-950/60 dark:bg-blue-950/30">
+          <div class="mb-2 flex items-center gap-2 text-xs font-semibold text-blue-900 dark:text-blue-300"><CircleHelp :size="15" class="text-blue-600 dark:text-blue-400" />Studentský tip</div>
+          <p class="text-[11px] leading-relaxed text-blue-950/70 dark:text-blue-300/80">Malé výdaje se rychle nasčítají. Zapisuj je průběžně.</p>
         </div>
         <button class="nav-link w-full" @click="preferences.darkMode = !preferences.darkMode">
           <component :is="preferences.darkMode ? Sun : Moon" :size="17" /><span>{{ preferences.darkMode ? 'Světlý režim' : 'Tmavý režim' }}</span>
@@ -60,7 +60,7 @@ onMounted(() => { void profile.load() })
           <div><p class="text-[11px] text-zinc-400">Osobní finance <span class="px-1">/</span> <span class="text-zinc-600 dark:text-zinc-300">{{ title }}</span></p><h1 class="mt-0.5 text-[15px] font-semibold tracking-tight">{{ title }}</h1></div>
           <div class="flex items-center gap-2">
             <button aria-label="Přepnout vzhled" class="grid size-9 place-items-center rounded-xl text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 md:hidden" @click="preferences.darkMode = !preferences.darkMode"><component :is="preferences.darkMode ? Sun : Moon" :size="17" /></button>
-            <button class="hidden items-center gap-2 rounded-xl bg-zinc-900 px-3.5 py-2.5 text-xs font-medium text-white transition hover:bg-zinc-700 dark:bg-white dark:text-zinc-900 sm:flex" @click="modalOpen = true"><Plus :size="15" /> Přidat transakci</button>
+            <button class="hidden items-center gap-2 rounded-xl bg-blue-600 px-3.5 py-2.5 text-xs font-semibold text-white shadow-sm shadow-blue-500/25 transition hover:bg-blue-700 active:scale-95 sm:flex" @click="modalOpen = true"><Plus :size="15" /> Přidat transakci</button>
           </div>
         </div>
       </header>
@@ -72,7 +72,7 @@ onMounted(() => { void profile.load() })
 
     <nav class="fixed inset-x-0 bottom-0 z-30 grid h-[72px] grid-cols-7 items-center border-t border-zinc-200/90 bg-white/95 px-1 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl dark:border-zinc-800 dark:bg-zinc-950/95 md:hidden">
       <RouterLink v-for="item in nav.slice(0, 3)" :key="item.path" :to="item.path" class="mobile-nav" active-class="mobile-active" :exact-active-class="item.path === '/' ? 'mobile-active' : ''"><component :is="item.icon" :size="19" /><span>{{ item.label }}</span></RouterLink>
-      <button aria-label="Přidat transakci" class="mx-auto grid size-12 -translate-y-3 place-items-center rounded-2xl bg-zinc-900 text-white shadow-lg shadow-zinc-900/20 dark:bg-white dark:text-zinc-900" @click="modalOpen = true"><Plus :size="23" /></button>
+      <button aria-label="Přidat transakci" class="mx-auto grid size-12 -translate-y-3 place-items-center rounded-2xl bg-blue-600 text-white shadow-lg shadow-blue-600/35 active:scale-95 transition" @click="modalOpen = true"><Plus :size="23" /></button>
       <RouterLink v-for="item in nav.slice(3, 5)" :key="item.path" :to="item.path" class="mobile-nav" active-class="mobile-active"><component :is="item.icon" :size="19" /><span>{{ item.label }}</span></RouterLink>
       <RouterLink to="/profil" class="mobile-nav" active-class="mobile-active"><component :is="UserRound" :size="19" /><span>Profil</span></RouterLink>
     </nav>
@@ -81,8 +81,9 @@ onMounted(() => { void profile.load() })
 </template>
 
 <style scoped>
-.nav-link { @apply flex items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] font-medium text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-white; }
-.nav-active { @apply bg-zinc-100 text-zinc-900 dark:bg-zinc-900 dark:text-white; }
-.mobile-nav { @apply flex flex-col items-center justify-center gap-1 whitespace-nowrap text-[8px] font-medium text-zinc-400; }
-.mobile-active { @apply text-zinc-900 dark:text-white; }
+.nav-link { @apply flex items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] font-medium text-zinc-500 transition hover:bg-blue-50 hover:text-blue-600 dark:text-zinc-400 dark:hover:bg-blue-950/40 dark:hover:text-blue-300; }
+.nav-active { @apply bg-blue-50 text-blue-600 font-semibold dark:bg-blue-950/60 dark:text-blue-400; }
+.mobile-nav { @apply flex flex-col items-center justify-center gap-1 whitespace-nowrap text-[8px] font-medium text-zinc-400 transition; }
+.mobile-active { @apply text-blue-600 font-semibold dark:text-blue-400; }
 </style>
+

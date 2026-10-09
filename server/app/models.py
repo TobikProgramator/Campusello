@@ -71,3 +71,16 @@ class User(Base):
     university: Mapped[str] = mapped_column(String(160), default="")
     study_program: Mapped[str] = mapped_column(String(160), default="")
     avatar_url: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    expected_income: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class SavingsGoal(Base):
+    __tablename__ = "savings_goals"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(100))
+    target_amount: Mapped[int] = mapped_column(Integer)
+    current_amount: Mapped[int] = mapped_column(Integer, default=0)
+    color: Mapped[str] = mapped_column(String(20), default="blue")
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+

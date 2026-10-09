@@ -107,7 +107,7 @@ onMounted(() => {
   <main class="flex min-h-screen items-center justify-center bg-[#fafafa] px-5 py-10 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
     <section class="w-full max-w-md">
       <RouterLink to="/" class="mb-8 flex items-center justify-center gap-3">
-        <span class="grid size-10 place-items-center rounded-xl bg-zinc-900 text-white dark:bg-white dark:text-zinc-900">
+        <span class="grid size-10 place-items-center rounded-xl bg-blue-600 text-white shadow-md shadow-blue-500/25">
           <WalletCards :size="20" />
         </span>
         <span class="text-base font-semibold tracking-tight">CampusLedger</span>
@@ -125,7 +125,7 @@ onMounted(() => {
           <div v-show="!auth.loading" ref="googleButtonRef" class="flex min-h-[44px] justify-center"></div>
 
           <div v-if="auth.loading" class="flex items-center gap-2 py-3 text-sm text-zinc-600 dark:text-zinc-300">
-            <span class="size-4 animate-spin rounded-full border-2 border-zinc-400 border-t-zinc-900 dark:border-t-white"></span>
+            <span class="size-4 animate-spin rounded-full border-2 border-zinc-300 border-t-blue-600"></span>
             Ověřuji a načítám profil…
           </div>
 

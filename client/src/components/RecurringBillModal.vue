@@ -61,9 +61,9 @@ async function submit() {
           <label class="block text-sm font-medium text-zinc-700 dark:text-zinc-300">Název<input v-model="name" required maxlength="100" placeholder="Např. Koleje" class="field mt-1.5" /></label>
           <label class="block text-sm font-medium text-zinc-700 dark:text-zinc-300">Částka v Kč<input v-model="amount" required type="number" min="1" max="10000000" step="1" inputmode="numeric" placeholder="0" class="field mt-1.5" /></label>
           <label class="block text-sm font-medium text-zinc-700 dark:text-zinc-300">Den splatnosti<input v-model="dueDay" required type="number" min="1" max="31" step="1" class="field mt-1.5" /><span class="mt-1 block text-[11px] font-normal text-zinc-400">Den v měsíci (1–31)</span></label>
-          <label class="flex items-center gap-2 text-sm text-zinc-600 dark:text-zinc-300"><input v-model="active" type="checkbox" class="size-4 rounded border-zinc-300 accent-zinc-900" /> Započítat do nezaplacených fixních výdajů</label>
+          <label class="flex items-center gap-2 text-sm text-zinc-600 dark:text-zinc-300"><input v-model="active" type="checkbox" class="size-4 rounded border-zinc-300 accent-blue-600" /> Započítat do nezaplacených fixních výdajů</label>
           <p v-if="error" role="alert" class="text-sm text-rose-600">{{ error }}</p>
-          <button :disabled="saving" class="w-full rounded-xl bg-zinc-900 py-3 text-sm font-semibold text-white transition hover:bg-zinc-700 disabled:opacity-50 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200">{{ saving ? 'Ukládám…' : bill ? 'Uložit změny' : 'Přidat platbu' }}</button>
+          <button :disabled="saving" class="w-full rounded-xl bg-blue-600 py-3 text-sm font-semibold text-white shadow-sm shadow-blue-500/25 transition hover:bg-blue-700 disabled:opacity-50 dark:bg-blue-600 dark:hover:bg-blue-500">{{ saving ? 'Ukládám…' : bill ? 'Uložit změny' : 'Přidat platbu' }}</button>
         </form>
       </section>
     </div>
@@ -71,5 +71,5 @@ async function submit() {
 </template>
 
 <style scoped>
-.field { @apply w-full rounded-xl border border-zinc-200 bg-white px-3 py-3 text-sm outline-none transition focus:border-zinc-400 dark:border-zinc-700 dark:bg-zinc-950 dark:text-white; }
+.field { @apply w-full rounded-xl border border-zinc-200 bg-white px-3 py-3 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-zinc-700 dark:bg-zinc-950 dark:text-white; }
 </style>

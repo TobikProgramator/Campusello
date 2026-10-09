@@ -73,11 +73,11 @@ async function remove(id: number) {
         </div>
       </div>
       <div v-else class="px-6 py-14 text-center"><SlidersHorizontal :size="22" class="mx-auto text-zinc-300" /><p class="mt-3 text-sm font-medium">Žádné transakce</p><p class="mt-1 text-xs text-zinc-400">Zkus upravit filtry nebo přidej nový záznam.</p></div>
-      <div v-if="store.hasMoreTransactions" class="border-t border-zinc-100 p-4 text-center dark:border-zinc-800"><button :disabled="store.loading" class="text-xs font-semibold text-zinc-600 hover:text-zinc-900 disabled:opacity-50 dark:text-zinc-300" @click="loadMore">{{ store.loading ? 'Načítám…' : 'Načíst další' }}</button></div>
+      <div v-if="store.hasMoreTransactions" class="border-t border-zinc-100 p-4 text-center dark:border-zinc-800"><button :disabled="store.loading" class="text-xs font-semibold text-blue-600 hover:text-blue-700 disabled:opacity-50 dark:text-blue-400 dark:hover:text-blue-300" @click="loadMore">{{ store.loading ? 'Načítám…' : 'Načíst další' }}</button></div>
     </section>
   </div>
 </template>
 
 <style scoped>
-.field { @apply w-full rounded-xl border border-zinc-200 bg-white px-3 py-2.5 text-xs text-zinc-700 outline-none transition focus:border-zinc-400 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200; }
+.field { @apply w-full rounded-xl border border-zinc-200 bg-white px-3 py-2.5 text-xs text-zinc-700 outline-none transition focus:border-blue-500 focus:ring-1 focus:ring-blue-500/20 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200; }
 </style>

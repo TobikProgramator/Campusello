@@ -11,6 +11,7 @@ export interface Category {
 export interface WalletBalances {
   card_balance: number
   cash_balance: number
+  expected_income?: number
 }
 
 export interface Transaction {
@@ -47,6 +48,7 @@ export interface DailyBudget {
   card_balance: number
   cash_balance: number
   unpaid_fixed_expenses: number
+  expected_income: number
   remaining_days: number
   daily_limit: number
 }
@@ -56,6 +58,23 @@ export interface BudgetLimit {
   category: string
   monthly_limit: number
   spent: number
+  spent_today: number
+  daily_limit: number
+}
+
+export interface SavingsGoal {
+  id: number
+  name: string
+  target_amount: number
+  current_amount: number
+  color: string
+}
+
+export interface SavingsGoalDraft {
+  name: string
+  target_amount: number
+  current_amount: number
+  color?: string
 }
 
 export interface RecurringBill {
