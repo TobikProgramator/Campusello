@@ -1,11 +1,38 @@
 export type TransactionKind = 'income' | 'expense'
-export type PaymentMethod = 'Karta' | 'Hotovost' | 'Revolut'
+export type PaymentMethod = 'Karta' | 'Hotovost' | 'Revolut' | string
 
 export interface Category {
   id: number
   name: string
   kind: TransactionKind
   color: string
+  is_fixed?: boolean
+  user_id?: number | null
+}
+
+export interface CategoryDraft {
+  name: string
+  kind: TransactionKind
+  color?: string
+  is_fixed?: boolean
+}
+
+export interface Wallet {
+  id: number
+  name: string
+  balance: number
+  color: string
+  icon: string
+  is_default: boolean
+  user_id: number
+}
+
+export interface WalletDraft {
+  name: string
+  balance: number
+  color?: string
+  icon?: string
+  is_default?: boolean
 }
 
 export interface WalletBalances {
@@ -41,6 +68,7 @@ export interface Summary {
   monthly_income: number
   monthly_expenses: number
   recent_transactions: Transaction[]
+  wallets: Wallet[]
 }
 
 export interface DailyBudget {
@@ -84,6 +112,10 @@ export interface RecurringBill {
   due_day: number
   active: boolean
   last_paid: string | null
+  kind?: TransactionKind
+  category_id?: number | null
+  category?: Category | null
+  payment_method?: string
 }
 
 export interface RecurringBillDraft {
@@ -92,6 +124,9 @@ export interface RecurringBillDraft {
   due_day: number
   active: boolean
   last_paid: string | null
+  kind?: TransactionKind
+  category_id?: number | null
+  payment_method?: string
 }
 
 export interface StudentProfile {
@@ -133,3 +168,85 @@ export interface WeeklyStat {
   week: string
   amount: number
 }
+
+export type StatsPeriod = 'day' | 'week' | 'month' | 'year' | 'all'
+
+export interface DailyStat {
+  date: string
+  label: string
+  income: number
+  expense: number
+  balance: number
+}
+
+export interface CategoryShare {
+  category: string
+  amount: number
+  color: string
+  percentage: number
+  count: number
+}
+
+export interface WalletReportItem {
+  id: number
+  name: string
+  color: string
+  current_balance: number
+  movement: number
+}
+
+export interface PaymentMethodShare {
+  name: string
+  amount: number
+  percentage: number
+}
+
+export interface WeekdayStat {
+  day: string
+  amount: number
+}
+
+export interface TopExpenseItem {
+  id: number
+  amount: number
+  note: string
+  category: string
+  color: string
+  date: string
+  payment_method: string
+}
+
+export interface WeeklyReportItem {
+  week: string
+  amount: number
+}
+
+export interface ReportData {
+  period: StatsPeriod
+  period_label: string
+  start_date: string
+  end_date: string
+  income: number
+  expense: number
+  balance: number
+  prev_income?: number | null
+  prev_expense?: number | null
+  prev_balance?: number | null
+  daily_avg: number
+  tx_count: number
+  savings_rate: number
+  current_total_balance: number
+  closing_balance: number
+  min_cashflow: number
+  max_cashflow: number
+  daily_series: DailyStat[]
+  cashflow_series: DailyStat[]
+  expense_categories: CategoryShare[]
+  income_sources: CategoryShare[]
+  wallets: WalletReportItem[]
+  payment_methods: PaymentMethodShare[]
+  weekday_averages: WeekdayStat[]
+  top_expenses: TopExpenseItem[]
+  weekly_expenses: WeeklyReportItem[]
+}
+

@@ -55,8 +55,8 @@ onMounted(() => { void profile.load() })
     </aside>
 
     <div class="md:pl-[244px]">
-      <header class="sticky top-0 z-10 border-b border-zinc-200/70 bg-[#fafafa]/85 px-5 backdrop-blur-xl dark:border-zinc-800 dark:bg-zinc-950/85 md:px-10">
-        <div class="mx-auto flex h-[68px] max-w-[1160px] items-center justify-between">
+      <header class="sticky top-0 z-10 border-b border-zinc-200/70 bg-[#fafafa]/85 px-3.5 backdrop-blur-xl dark:border-zinc-800 dark:bg-zinc-950/85 sm:px-6 md:px-10">
+        <div class="mx-auto flex h-[64px] sm:h-[68px] max-w-[1160px] items-center justify-between">
           <div><p class="text-[11px] text-zinc-400">Osobní finance <span class="px-1">/</span> <span class="text-zinc-600 dark:text-zinc-300">{{ title }}</span></p><h1 class="mt-0.5 text-[15px] font-semibold tracking-tight">{{ title }}</h1></div>
           <div class="flex items-center gap-2">
             <button aria-label="Přepnout vzhled" class="grid size-9 place-items-center rounded-xl text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 md:hidden" @click="preferences.darkMode = !preferences.darkMode"><component :is="preferences.darkMode ? Sun : Moon" :size="17" /></button>
@@ -65,7 +65,7 @@ onMounted(() => { void profile.load() })
         </div>
       </header>
 
-      <main class="mx-auto max-w-[1160px] px-5 pb-28 pt-7 md:px-10 md:pb-10 md:pt-9">
+      <main class="mx-auto max-w-[1160px] px-3.5 pb-28 pt-5 sm:px-6 md:px-10 md:pb-10 md:pt-9">
         <RouterView v-slot="{ Component }"><component :is="Component" @add-transaction="modalOpen = true" /></RouterView>
       </main>
     </div>

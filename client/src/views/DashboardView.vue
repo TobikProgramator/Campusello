@@ -15,19 +15,51 @@ import {
 import { useTransactionsStore } from '../stores/transactions'
 import { usePreferencesStore } from '../stores/preferences'
 import { budgetApi } from '../services/api'
-import WalletBalanceModal from '../components/WalletBalanceModal.vue'
+import WalletModal from '../components/WalletModal.vue'
+import ExpectedIncomeModal from '../components/ExpectedIncomeModal.vue'
 import SavingsGoalModal from '../components/SavingsGoalModal.vue'
-import type { BudgetLimit, SavingsGoal } from '../types/budget'
+import type { BudgetLimit, SavingsGoal, Wallet as WalletType } from '../types/budget'
 
 const emit = defineEmits<{ addTransaction: [] }>()
 const store = useTransactionsStore()
 const preferences = usePreferencesStore()
 
 const walletModalOpen = ref(false)
+const editingWallet = ref<WalletType | null>(null)
+const expectedIncomeModalOpen = ref(false)
 const savingsModalOpen = ref(false)
 const editingGoal = ref<SavingsGoal | null>(null)
 const budgets = ref<BudgetLimit[]>([])
 const savingsGoals = ref<SavingsGoal[]>([])
+
+function openAddWallet() {
+  editingWallet.value = null
+  walletModalOpen.value = true
+}
+
+function openEditWallet(w: WalletType) {
+  editingWallet.value = w
+  walletModalOpen.value = true
+}
+
+function walletColorClass(color?: string) {
+  const map: Record<string, string> = {
+    blue: 'bg-blue-500',
+    emerald: 'bg-emerald-500',
+    amber: 'bg-amber-500',
+    rose: 'bg-rose-500',
+    indigo: 'bg-indigo-500',
+    violet: 'bg-violet-500',
+    cyan: 'bg-cyan-500',
+    zinc: 'bg-zinc-500',
+  }
+  return map[color ?? 'blue'] ?? 'bg-blue-500'
+}
+
+const defaultWallets = computed<WalletType[]>(() => [
+  { id: 1, name: 'Hlavní účet', balance: store.summary?.card_balance ?? 0, color: 'blue', is_default: true, icon: 'credit-card', user_id: 0 },
+  { id: 2, name: 'Hotovost', balance: store.summary?.cash_balance ?? 0, color: 'emerald', is_default: false, icon: 'coins', user_id: 0 },
+])
 
 const transactions = computed(() => store.summary?.recent_transactions ?? [])
 
@@ -134,7 +166,7 @@ async function deleteGoal(goal: SavingsGoal) {
           <span class="section-badge">PENĚŽENKY · CELKOVÝ ZŮSTATEK</span>
           <button
             class="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2.5 py-1 text-xs font-semibold text-blue-600 transition hover:border-blue-300 hover:bg-blue-50 dark:border-zinc-700 dark:text-blue-400 dark:hover:bg-zinc-800"
-            @click="walletModalOpen = true"
+            @click="openAddWallet"
           >
             <Plus :size="13" /> Nová
           </button>
@@ -145,21 +177,57 @@ async function deleteGoal(goal: SavingsGoal) {
         </p>
 
         <div class="mt-4 divide-y divide-zinc-100 rounded-xl border border-zinc-100 bg-zinc-50/60 dark:divide-zinc-800 dark:border-zinc-800 dark:bg-zinc-950/50">
-          <div class="flex items-center justify-between px-3.5 py-2.5">
-            <span class="text-xs font-medium text-zinc-600 dark:text-zinc-300">Hlavní účet</span>
-            <span class="text-xs font-semibold text-zinc-900 dark:text-white">
-              {{ preferences.displayMoney(store.summary?.card_balance ?? 0) }}
-            </span>
-          </div>
-          <div class="flex items-center justify-between px-3.5 py-2.5">
-            <span class="text-xs font-medium text-zinc-600 dark:text-zinc-300">Hotovost</span>
-            <span class="text-xs font-semibold text-zinc-900 dark:text-white">
-              {{ preferences.displayMoney(store.summary?.cash_balance ?? 0) }}
-            </span>
+          <div
+            v-for="w in (store.summary?.wallets?.length ? store.summary.wallets : defaultWallets)"
+            :key="w.id ?? w.name"
+            class="group flex items-center justify-between px-3.5 py-2.5 transition hover:bg-zinc-100/60 dark:hover:bg-zinc-800/40"
+          >
+            <div class="flex items-center gap-2.5">
+              <span
+                class="size-2 rounded-full"
+                :class="walletColorClass(w.color)"
+              ></span>
+              <span class="text-xs font-medium text-zinc-700 dark:text-zinc-200">
+                {{ w.name }}
+              </span>
+              <span
+                v-if="w.is_default"
+                class="rounded bg-blue-50 px-1 py-0.5 text-[9px] font-semibold text-blue-600 dark:bg-blue-950/50 dark:text-blue-400"
+              >
+                výchozí
+              </span>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-semibold text-zinc-900 dark:text-white">
+                {{ preferences.displayMoney(w.balance) }}
+              </span>
+              <button
+                class="rounded p-1 text-zinc-400 opacity-0 transition hover:text-zinc-800 group-hover:opacity-100 dark:hover:text-zinc-100"
+                :aria-label="`Upravit peněženku ${w.name}`"
+                @click="openEditWallet(w)"
+              >
+                <Pencil :size="12" />
+              </button>
+            </div>
           </div>
         </div>
 
-        <p class="mt-3 text-[11px] text-zinc-400">
+        <!-- Expected income quick row -->
+        <div class="mt-3 flex items-center justify-between border-t border-zinc-100 pt-2.5 text-[11px] text-zinc-500 dark:border-zinc-800/80 dark:text-zinc-400">
+          <span>Očekávaný příjem (do konce měsíce):</span>
+          <div class="flex items-center gap-1.5 font-medium text-zinc-700 dark:text-zinc-300">
+            <span>{{ preferences.displayMoney(store.dailyBudget?.expected_income ?? 0) }}</span>
+            <button
+              class="rounded p-0.5 text-zinc-400 transition hover:text-blue-600 dark:hover:text-blue-400"
+              aria-label="Upravit očekávané příjmy"
+              @click="expectedIncomeModalOpen = true"
+            >
+              <Pencil :size="11" />
+            </button>
+          </div>
+        </div>
+
+        <p class="mt-2 text-[11px] text-zinc-400">
           Zůstatky nastavuješ ručně · propojení s bankou brzy (nikdy)
         </p>
       </section>
@@ -406,12 +474,18 @@ async function deleteGoal(goal: SavingsGoal) {
     </section>
 
     <!-- Modals -->
-    <WalletBalanceModal
+    <WalletModal
       :open="walletModalOpen"
-      :card-balance="store.summary?.card_balance ?? 0"
-      :cash-balance="store.summary?.cash_balance ?? 0"
-      :expected-income="store.dailyBudget?.expected_income ?? 0"
+      :wallet="editingWallet"
+      :can-delete="(store.summary?.wallets?.length ?? 0) > 1"
       @close="walletModalOpen = false"
+      @saved="loadAll"
+      @deleted="loadAll"
+    />
+    <ExpectedIncomeModal
+      :open="expectedIncomeModalOpen"
+      :current-amount="store.dailyBudget?.expected_income ?? 0"
+      @close="expectedIncomeModalOpen = false"
       @saved="loadAll"
     />
     <SavingsGoalModal

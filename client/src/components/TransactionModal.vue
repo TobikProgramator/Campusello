@@ -17,6 +17,11 @@ const date = ref(localIsoDate())
 const saving = ref(false)
 const formError = ref('')
 const availableCategories = computed(() => store.categories.filter((category) => category.kind === kind.value))
+const paymentMethodOptions = computed(() => {
+  const wallets = store.summary?.wallets?.map((w) => w.name) ?? []
+  const set = new Set([...wallets, 'Hlavní účet', 'Karta', 'Hotovost'])
+  return Array.from(set)
+})
 
 watch(kind, () => { categoryId.value = availableCategories.value[0]?.id ?? null })
 watch(() => props.open, (open) => {
@@ -94,10 +99,10 @@ async function submit() {
             <div class="grid grid-cols-2 gap-3">
               <label class="block text-sm font-medium text-zinc-700 dark:text-zinc-300">Platba
                 <select v-model="paymentMethod" class="field mt-1.5">
-                  <option>Karta</option><option>Hotovost</option><option>Revolut</option>
+                  <option v-for="opt in paymentMethodOptions" :key="opt" :value="opt">{{ opt }}</option>
                 </select>
-                  <span class="mt-1 block text-[11px] font-normal text-zinc-400">{{ paymentMethod === 'Hotovost' ? 'Tato transakce upraví zůstatek Cash.' : 'Tato transakce upraví zůstatek Card.' }}</span>
-                </label>
+                <span class="mt-1 block truncate text-[11px] font-normal text-zinc-400">Účet: {{ paymentMethod }}</span>
+              </label>
               <label class="block text-sm font-medium text-zinc-700 dark:text-zinc-300">Datum
                 <input v-model="date" type="date" required class="field mt-1.5" />
               </label>

@@ -28,11 +28,14 @@ from .auth import (
     verify_password,
 )
 from .database import Base, SessionLocal, engine, get_db
-from .models import BudgetLimit, Category, RecurringBill, SavingsGoal, Transaction, User
+from .models import BudgetLimit, Category, RecurringBill, SavingsGoal, Transaction, User, Wallet
 from .schemas import (
     BudgetCreate,
     BudgetOut,
     BudgetUpdate,
+    CategoryCreate,
+    CategoryOut,
+    CategoryUpdate,
     CategoryStat,
     DailyBudgetOut,
     AuthResponse,
@@ -53,6 +56,10 @@ from .schemas import (
     TransactionOut,
     TransactionUpdate,
     WalletBalanceUpdate,
+    WalletCreate,
+    WalletOut,
+    WalletUpdate,
+    ReportOut,
 )
 from .seed import seed_categories, seed_user_defaults
 
@@ -67,6 +74,54 @@ def migrate_legacy_columns() -> None:
                 connection.execute(
                     text(f"ALTER TABLE {table} ADD COLUMN user_id INTEGER REFERENCES users(id)")
                 )
+        if inspector.has_table("transactions"):
+            tx_columns = {column["name"] for column in inspector.get_columns("transactions")}
+            if "recurring_bill_id" not in tx_columns:
+                connection.execute(
+                    text("ALTER TABLE transactions ADD COLUMN recurring_bill_id INTEGER REFERENCES recurring_bills(id)")
+                )
+        if inspector.has_table("recurring_bills"):
+            bill_columns = {column["name"] for column in inspector.get_columns("recurring_bills")}
+            if "kind" not in bill_columns:
+                connection.execute(
+                    text("ALTER TABLE recurring_bills ADD COLUMN kind VARCHAR(10) NOT NULL DEFAULT 'expense'")
+                )
+            if "category_id" not in bill_columns:
+                connection.execute(
+                    text("ALTER TABLE recurring_bills ADD COLUMN category_id INTEGER REFERENCES categories(id)")
+                )
+            if "payment_method" not in bill_columns:
+                connection.execute(
+                    text("ALTER TABLE recurring_bills ADD COLUMN payment_method VARCHAR(30) NOT NULL DEFAULT 'Hlavní účet'")
+                )
+        if inspector.has_table("categories"):
+            cat_columns = {column["name"] for column in inspector.get_columns("categories")}
+            if "is_fixed" not in cat_columns:
+                connection.execute(
+                    text("ALTER TABLE categories ADD COLUMN is_fixed BOOLEAN NOT NULL DEFAULT 0")
+                )
+            if "user_id" not in cat_columns:
+                connection.execute(
+                    text("ALTER TABLE categories ADD COLUMN user_id INTEGER REFERENCES users(id)")
+                )
+            connection.execute(
+                text("UPDATE categories SET is_fixed = 1 WHERE name IN ('Nájem / Kolej', 'Lítačka (MHD)', 'ISIC & Školní pomůcky', 'Paušál & Předplatné')")
+            )
+            connection.execute(text("""
+                UPDATE recurring_bills SET category_id = (
+                    SELECT id FROM categories WHERE categories.name = 'Nájem / Kolej'
+                ) WHERE (name LIKE '%Nájem%' OR name LIKE '%Kolej%') AND category_id IS NULL
+            """))
+            connection.execute(text("""
+                UPDATE recurring_bills SET category_id = (
+                    SELECT id FROM categories WHERE categories.name = 'Lítačka (MHD)'
+                ) WHERE name LIKE '%Lítačka%' AND category_id IS NULL
+            """))
+            connection.execute(text("""
+                UPDATE recurring_bills SET category_id = (
+                    SELECT id FROM categories WHERE categories.name = 'Paušál & Předplatné'
+                ) WHERE (name LIKE '%Spotify%' OR name LIKE '%Paušál%') AND category_id IS NULL
+            """))
         user_columns = {column["name"] for column in inspector.get_columns("users")}
         if "wallet_balance" not in user_columns:
             connection.execute(
@@ -109,32 +164,90 @@ def migrate_legacy_columns() -> None:
             )
             user_columns.add("expected_income")
 
+        try:
+            users_res = connection.execute(text("SELECT id FROM users")).fetchall()
+            cat_res = connection.execute(text("SELECT id FROM categories WHERE name = 'Kapesné od rodičů'")).fetchone()
+            cat_id = cat_res[0] if cat_res else None
+            for (u_id,) in users_res:
+                existing_inc = connection.execute(
+                    text("SELECT id FROM recurring_bills WHERE user_id = :uid AND kind = 'income'"),
+                    {"uid": u_id}
+                ).fetchone()
+                if not existing_inc:
+                    connection.execute(
+                        text("""
+                            INSERT INTO recurring_bills (user_id, name, amount, due_day, active, last_paid, kind, category_id, payment_method)
+                            VALUES (:uid, 'Child Support', 10000, 15, 1, NULL, 'income', :cid, 'Hlavní účet')
+                        """),
+                        {"uid": u_id, "cid": cat_id}
+                    )
+        except Exception:
+            pass
+
+        # Create wallets table if missing and seed default wallets
+        try:
+            Wallet.__table__.create(bind=connection, checkfirst=True)
+            user_wallet_rows = connection.execute(text("SELECT id, card_balance, cash_balance, wallet_balance FROM users")).fetchall()
+            for u_id, c_bal, cs_bal, w_bal in user_wallet_rows:
+                has_wallets = connection.execute(
+                    text("SELECT id FROM wallets WHERE user_id = :uid"), {"uid": u_id}
+                ).fetchone()
+                if not has_wallets:
+                    card_b = c_bal if c_bal else (w_bal or 0)
+                    cash_b = cs_bal or 0
+                    connection.execute(
+                        text("""
+                            INSERT INTO wallets (user_id, name, balance, color, icon, is_default)
+                            VALUES (:uid, 'Hlavní účet', :bal, 'blue', 'credit-card', 1)
+                        """),
+                        {"uid": u_id, "bal": card_b}
+                    )
+                    connection.execute(
+                        text("""
+                            INSERT INTO wallets (user_id, name, balance, color, icon, is_default)
+                            VALUES (:uid, 'Hotovost', :bal, 'emerald', 'coins', 0)
+                        """),
+                        {"uid": u_id, "bal": cash_b}
+                    )
+        except Exception:
+            pass
+
 
 User.__table__.create(bind=engine, checkfirst=True)
 SavingsGoal.__table__.create(bind=engine, checkfirst=True)
+Wallet.__table__.create(bind=engine, checkfirst=True)
 migrate_legacy_columns()
 Base.metadata.create_all(bind=engine)
 with SessionLocal() as startup_db:
     seed_categories(startup_db)
 
 app = FastAPI(title="CampusLedger API", version="1.0.0")
-allowed_origins = [
-    origin.strip().rstrip("/")
-    for origin in os.getenv(
-        "CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"
-    ).split(",")
-    if origin.strip()
-]
-allowed_origins = [
-    origin if "://" in origin else f"https://{origin}"
-    for origin in allowed_origins
-]
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=allowed_origins,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+cors_origins_env = os.getenv("CORS_ORIGINS", "*").strip()
+if cors_origins_env == "*" or not cors_origins_env:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_origin_regex=r"^https://.*\.onrender\.com$",
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+else:
+    allowed_origins = [
+        origin.strip().rstrip("/")
+        for origin in cors_origins_env.split(",")
+        if origin.strip()
+    ]
+    allowed_origins = [
+        origin if "://" in origin else f"https://{origin}"
+        for origin in allowed_origins
+    ]
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=allowed_origins,
+        allow_origin_regex=r"^https://.*\.onrender\.com$",
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 UPLOAD_DIR = Path(
     os.getenv("UPLOAD_DIR", str(Path(__file__).resolve().parents[1] / "uploads"))
 )
@@ -387,9 +500,210 @@ def delete_account(
     return Response(status_code=204)
 
 
-@app.get("/api/categories")
+@app.get("/api/categories", response_model=list[CategoryOut])
 def list_categories(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    return db.scalars(select(Category).order_by(Category.kind, Category.name)).all()
+    return db.scalars(
+        select(Category)
+        .where(or_(Category.user_id.is_(None), Category.user_id == user.id))
+        .order_by(Category.kind, Category.name)
+    ).all()
+
+
+@app.post("/api/categories", response_model=CategoryOut, status_code=201)
+def create_category(
+    payload: CategoryCreate,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    name = payload.name.strip()
+    existing = db.scalar(
+        select(Category).where(
+            Category.name == name,
+            or_(Category.user_id.is_(None), Category.user_id == user.id),
+        )
+    )
+    if existing:
+        return existing
+    category = Category(
+        name=name,
+        kind=payload.kind,
+        color=payload.color,
+        is_fixed=payload.is_fixed,
+        user_id=user.id,
+    )
+    db.add(category)
+    db.commit()
+    db.refresh(category)
+    return category
+
+
+@app.put("/api/categories/{category_id}", response_model=CategoryOut)
+def update_category(
+    category_id: int,
+    payload: CategoryUpdate,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    category = db.get(Category, category_id)
+    if category is None or (category.user_id is not None and category.user_id != user.id):
+        raise HTTPException(status_code=404, detail="Kategorie nebyla nalezena.")
+    category.name = payload.name.strip()
+    if payload.color:
+        category.color = payload.color
+    if payload.is_fixed is not None:
+        category.is_fixed = payload.is_fixed
+    db.commit()
+    db.refresh(category)
+    return category
+
+
+@app.delete("/api/categories/{category_id}", status_code=204)
+def delete_category(
+    category_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    category = db.get(Category, category_id)
+    if category is None or (category.user_id is not None and category.user_id != user.id):
+        raise HTTPException(status_code=404, detail="Kategorie nebyla nalezena.")
+    tx_count = db.scalar(
+        select(func.count(Transaction.id)).where(Transaction.category_id == category_id)
+    )
+    if tx_count and tx_count > 0:
+        raise HTTPException(status_code=400, detail="Kategorii nelze smazat, protože obsahuje transakce.")
+    db.delete(category)
+    db.commit()
+    return Response(status_code=204)
+
+
+def find_or_match_wallet(db: Session, user_id: int, payment_method: str) -> Optional[Wallet]:
+    pm_clean = (payment_method or "").strip().lower()
+    wallets = db.scalars(select(Wallet).where(Wallet.user_id == user_id)).all()
+    if not wallets:
+        return None
+    for w in wallets:
+        if w.name.strip().lower() == pm_clean:
+            return w
+    if pm_clean in ("karta", "hlavní účet", "hlavni ucet", "card"):
+        for w in wallets:
+            if w.name.strip().lower() in ("hlavní účet", "hlavni ucet", "karta", "card"):
+                return w
+    if pm_clean in ("hotovost", "cash"):
+        for w in wallets:
+            if w.name.strip().lower() in ("hotovost", "cash"):
+                return w
+    return next((w for w in wallets if w.is_default), wallets[0])
+
+
+def sync_user_wallets_and_balance(db: Session, user: User) -> list[Wallet]:
+    wallets = db.scalars(
+        select(Wallet).where(Wallet.user_id == user.id).order_by(Wallet.id)
+    ).all()
+    if not wallets:
+        w1 = Wallet(
+            name="Hlavní účet",
+            balance=user.card_balance or user.wallet_balance or 0,
+            color="blue",
+            icon="credit-card",
+            is_default=True,
+            user_id=user.id,
+        )
+        w2 = Wallet(
+            name="Hotovost",
+            balance=user.cash_balance or 0,
+            color="emerald",
+            icon="coins",
+            is_default=False,
+            user_id=user.id,
+        )
+        db.add_all([w1, w2])
+        db.commit()
+        wallets = [w1, w2]
+    total_balance = sum(w.balance for w in wallets)
+    user.wallet_balance = total_balance
+    main_wallet = next((w for w in wallets if w.name in ("Hlavní účet", "Karta") or w.is_default), wallets[0])
+    cash_wallet = next((w for w in wallets if w.name == "Hotovost"), None)
+    user.card_balance = main_wallet.balance if main_wallet else total_balance
+    user.cash_balance = cash_wallet.balance if cash_wallet else 0
+    db.commit()
+    return wallets
+
+
+@app.get("/api/wallets", response_model=list[WalletOut])
+def list_wallets(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    return sync_user_wallets_and_balance(db, user)
+
+
+@app.post("/api/wallets", response_model=WalletOut, status_code=201)
+def create_wallet(
+    payload: WalletCreate,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    wallet = Wallet(
+        name=payload.name.strip(),
+        balance=payload.balance,
+        color=payload.color or "blue",
+        icon=payload.icon or "wallet",
+        is_default=payload.is_default,
+        user_id=user.id,
+    )
+    if wallet.is_default:
+        db.execute(
+            update(Wallet).where(Wallet.user_id == user.id).values(is_default=False)
+        )
+    db.add(wallet)
+    db.commit()
+    db.refresh(wallet)
+    sync_user_wallets_and_balance(db, user)
+    return wallet
+
+
+@app.put("/api/wallets/{wallet_id}", response_model=WalletOut)
+def update_wallet_item(
+    wallet_id: int,
+    payload: WalletUpdate,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    wallet = db.scalar(
+        select(Wallet).where(Wallet.id == wallet_id, Wallet.user_id == user.id)
+    )
+    if wallet is None:
+        raise HTTPException(status_code=404, detail="Peněženka nebyla nalezena.")
+    if payload.is_default:
+        db.execute(
+            update(Wallet).where(Wallet.user_id == user.id, Wallet.id != wallet_id).values(is_default=False)
+        )
+    wallet.name = payload.name.strip()
+    wallet.balance = payload.balance
+    wallet.color = payload.color
+    wallet.icon = payload.icon
+    wallet.is_default = payload.is_default
+    db.commit()
+    db.refresh(wallet)
+    sync_user_wallets_and_balance(db, user)
+    return wallet
+
+
+@app.delete("/api/wallets/{wallet_id}", status_code=204)
+def delete_wallet_item(
+    wallet_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    wallet = db.scalar(
+        select(Wallet).where(Wallet.id == wallet_id, Wallet.user_id == user.id)
+    )
+    if wallet is None:
+        raise HTTPException(status_code=404, detail="Peněženka nebyla nalezena.")
+    count = db.scalar(select(func.count(Wallet.id)).where(Wallet.user_id == user.id))
+    if count <= 1:
+        raise HTTPException(status_code=400, detail="Nemůžeš smazat svou jedinou peněženku.")
+    db.delete(wallet)
+    db.commit()
+    sync_user_wallets_and_balance(db, user)
+    return Response(status_code=204)
 
 
 @app.get("/api/transactions", response_model=list[TransactionOut])
@@ -397,7 +711,7 @@ def list_transactions(
     search: Optional[str] = None,
     kind: Optional[str] = Query(default=None, pattern="^(income|expense)$"),
     category_id: Optional[int] = None,
-    payment_method: Optional[str] = Query(default=None, pattern="^(Karta|Hotovost|Revolut)$"),
+    payment_method: Optional[str] = None,
     offset: int = Query(default=0, ge=0),
     limit: int = Query(default=100, ge=1, le=500),
     db: Session = Depends(get_db),
@@ -434,14 +748,14 @@ def create_transaction(
     transaction = Transaction(**payload.model_dump(), user_id=user.id)
     db.add(transaction)
     delta = payload.amount if payload.kind == "income" else -payload.amount
-    balance_field = User.cash_balance if payload.payment_method == "Hotovost" else User.card_balance
-    db.execute(update(User).where(User.id == user.id).values(
-        wallet_balance=User.wallet_balance + delta,
-        **{
-            "cash_balance" if payload.payment_method == "Hotovost" else "card_balance":
-                balance_field + delta
-        },
-    ))
+    wallet = find_or_match_wallet(db, user.id, payload.payment_method)
+    if wallet:
+        wallet.balance += delta
+    user.wallet_balance += delta
+    if payload.payment_method == "Hotovost" or (wallet and wallet.name == "Hotovost"):
+        user.cash_balance += delta
+    else:
+        user.card_balance += delta
     db.commit()
     return load_transaction(db, transaction.id, user.id)
 
@@ -460,16 +774,14 @@ def delete_transaction(
     if transaction is None:
         raise HTTPException(status_code=404, detail="Transakce nebyla nalezena.")
     delta = -transaction.amount if transaction.kind == "income" else transaction.amount
-    balance_field = (
-        User.cash_balance if transaction.payment_method == "Hotovost" else User.card_balance
-    )
-    balance_column = (
-        "cash_balance" if transaction.payment_method == "Hotovost" else "card_balance"
-    )
-    db.execute(update(User).where(User.id == user.id).values(
-        wallet_balance=User.wallet_balance + delta,
-        **{balance_column: balance_field + delta},
-    ))
+    wallet = find_or_match_wallet(db, user.id, transaction.payment_method)
+    if wallet:
+        wallet.balance += delta
+    user.wallet_balance += delta
+    if transaction.payment_method == "Hotovost" or (wallet and wallet.name == "Hotovost"):
+        user.cash_balance += delta
+    else:
+        user.card_balance += delta
     db.delete(transaction)
     db.commit()
     return Response(status_code=204)
@@ -496,36 +808,18 @@ def update_transaction(
         raise HTTPException(status_code=422, detail="Typ transakce neodpovídá kategorii.")
     old_delta = transaction.amount if transaction.kind == "income" else -transaction.amount
     new_delta = payload.amount if payload.kind == "income" else -payload.amount
-    old_balance_field = (
-        "cash_balance" if transaction.payment_method == "Hotovost" else "card_balance"
-    )
-    new_balance_field = (
-        "cash_balance" if payload.payment_method == "Hotovost" else "card_balance"
-    )
-    old_account_delta = {
-        "cash_balance": old_delta if old_balance_field == "cash_balance" else 0,
-        "card_balance": old_delta if old_balance_field == "card_balance" else 0,
-    }
-    new_account_delta = {
-        "cash_balance": new_delta if new_balance_field == "cash_balance" else 0,
-        "card_balance": new_delta if new_balance_field == "card_balance" else 0,
-    }
+    
+    old_wallet = find_or_match_wallet(db, user.id, transaction.payment_method)
+    if old_wallet:
+        old_wallet.balance -= old_delta
+    new_wallet = find_or_match_wallet(db, user.id, payload.payment_method)
+    if new_wallet:
+        new_wallet.balance += new_delta
+
     for field, value in payload.model_dump().items():
         setattr(transaction, field, value)
-    db.execute(
-        update(User)
-        .where(User.id == user.id)
-        .values(
-            wallet_balance=User.wallet_balance + new_delta - old_delta,
-            card_balance=User.card_balance
-            + new_account_delta["card_balance"]
-            - old_account_delta["card_balance"],
-            cash_balance=User.cash_balance
-            + new_account_delta["cash_balance"]
-            - old_account_delta["cash_balance"],
-        )
-    )
     db.commit()
+    sync_user_wallets_and_balance(db, user)
     return load_transaction(db, transaction_id, user.id)
 
 
@@ -533,6 +827,7 @@ def update_transaction(
 def summary(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     today = date.today()
     start = today.replace(day=1)
+    wallets = sync_user_wallets_and_balance(db, user)
     balance = user.wallet_balance
     monthly_income = db.scalar(
         select(func.coalesce(func.sum(Transaction.amount), 0)).where(
@@ -560,6 +855,7 @@ def summary(db: Session = Depends(get_db), user: User = Depends(get_current_user
         monthly_income=monthly_income,
         monthly_expenses=monthly_expenses,
         recent_transactions=recent,
+        wallets=wallets,
     )
 
 
@@ -575,10 +871,17 @@ def daily_budget(db: Session = Depends(get_db), user: User = Depends(get_current
     unpaid = sum(
         bill.amount
         for bill in bills
-        if bill.last_paid is None or (bill.last_paid.year, bill.last_paid.month) != (today.year, today.month)
+        if getattr(bill, "kind", "expense") == "expense"
+        and (bill.last_paid is None or (bill.last_paid.year, bill.last_paid.month) != (today.year, today.month))
+    )
+    unpaid_income = sum(
+        bill.amount
+        for bill in bills
+        if getattr(bill, "kind", "expense") == "income"
+        and (bill.last_paid is None or (bill.last_paid.year, bill.last_paid.month) != (today.year, today.month))
     )
     remaining_days = monthrange(today.year, today.month)[1] - today.day + 1
-    expected_inc = getattr(user, "expected_income", 0) or 0
+    expected_inc = (getattr(user, "expected_income", 0) or 0) + unpaid_income
     return DailyBudgetOut(
         balance=balance,
         card_balance=user.card_balance,
@@ -601,6 +904,12 @@ def update_wallet(
     user.wallet_balance = payload.card_balance + payload.cash_balance
     if payload.expected_income is not None:
         user.expected_income = payload.expected_income
+    w_card = find_or_match_wallet(db, user.id, "Hlavní účet")
+    if w_card:
+        w_card.balance = payload.card_balance
+    w_cash = find_or_match_wallet(db, user.id, "Hotovost")
+    if w_cash:
+        w_cash.balance = payload.cash_balance
     db.commit()
     db.refresh(user)
     return daily_budget(db, user)
@@ -786,6 +1095,7 @@ def delete_savings_goal(
 def list_bills(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     return db.scalars(
         select(RecurringBill)
+        .options(joinedload(RecurringBill.category))
         .where(RecurringBill.user_id == user.id)
         .order_by(RecurringBill.due_day)
     ).all()
@@ -801,6 +1111,8 @@ def create_bill(
     db.add(bill)
     db.commit()
     db.refresh(bill)
+    if bill.category_id:
+        bill.category = db.get(Category, bill.category_id)
     return bill
 
 
@@ -812,16 +1124,18 @@ def replace_bill(
     user: User = Depends(get_current_user),
 ):
     bill = db.scalar(
-        select(RecurringBill).where(
-            RecurringBill.id == bill_id, RecurringBill.user_id == user.id
-        )
+        select(RecurringBill)
+        .options(joinedload(RecurringBill.category))
+        .where(RecurringBill.id == bill_id, RecurringBill.user_id == user.id)
     )
     if bill is None:
-        raise HTTPException(status_code=404, detail="Pravidelný výdaj nebyl nalezen.")
+        raise HTTPException(status_code=404, detail="Pravidelná položka nebyla nalezena.")
     for field, value in payload.model_dump().items():
         setattr(bill, field, value)
     db.commit()
     db.refresh(bill)
+    if bill.category_id:
+        bill.category = db.get(Category, bill.category_id)
     return bill
 
 
@@ -833,16 +1147,81 @@ def update_bill_payment(
     user: User = Depends(get_current_user),
 ):
     bill = db.scalar(
-        select(RecurringBill).where(
-            RecurringBill.id == bill_id, RecurringBill.user_id == user.id
-        )
+        select(RecurringBill)
+        .options(joinedload(RecurringBill.category))
+        .where(RecurringBill.id == bill_id, RecurringBill.user_id == user.id)
     )
     if bill is None:
-        raise HTTPException(status_code=404, detail="Pravidelný výdaj nebyl nalezen.")
+        raise HTTPException(status_code=404, detail="Pravidelná položka nebyla nalezena.")
+
+    today = date.today()
+    was_paid_this_month = (
+        bill.last_paid is not None
+        and bill.last_paid.year == today.year
+        and bill.last_paid.month == today.month
+    )
+    is_now_paid = payload.last_paid is not None
+
+    if is_now_paid and not was_paid_this_month:
+        delta = bill.amount if bill.kind == "income" else -bill.amount
+        wallet = find_or_match_wallet(db, user.id, bill.payment_method or "Hlavní účet")
+        if wallet:
+            wallet.balance += delta
+        user.wallet_balance += delta
+        if (wallet and wallet.name == "Hotovost") or bill.payment_method == "Hotovost":
+            user.cash_balance += delta
+        else:
+            user.card_balance += delta
+
+        cat_id = bill.category_id
+        if not cat_id:
+            fallback_cat = db.scalars(
+                select(Category).where(
+                    Category.kind == bill.kind,
+                    or_(Category.user_id == user.id, Category.user_id.is_(None)),
+                )
+            ).first()
+            cat_id = fallback_cat.id if fallback_cat else None
+
+        if cat_id:
+            tx = Transaction(
+                amount=bill.amount,
+                kind=bill.kind,
+                note=f"Fixní {('příjem' if bill.kind == 'income' else 'výdaj')}: {bill.name}",
+                payment_method=wallet.name if wallet else (bill.payment_method or "Hlavní účet"),
+                date=payload.last_paid,
+                category_id=cat_id,
+                user_id=user.id,
+                recurring_bill_id=bill.id,
+            )
+            db.add(tx)
+
+    elif not is_now_paid and was_paid_this_month:
+        txs = db.scalars(
+            select(Transaction).where(
+                Transaction.user_id == user.id,
+                Transaction.recurring_bill_id == bill.id,
+            )
+        ).all()
+        for tx in txs:
+            rev_delta = -tx.amount if tx.kind == "income" else tx.amount
+            wallet = find_or_match_wallet(db, user.id, tx.payment_method)
+            if wallet:
+                wallet.balance += rev_delta
+            user.wallet_balance += rev_delta
+            if (wallet and wallet.name == "Hotovost") or tx.payment_method == "Hotovost":
+                user.cash_balance += rev_delta
+            else:
+                user.card_balance += rev_delta
+            db.delete(tx)
+
     bill.active = payload.active
     bill.last_paid = payload.last_paid
     db.commit()
+    sync_user_wallets_and_balance(db, user)
     db.refresh(bill)
+    if bill.category_id:
+        bill.category = db.get(Category, bill.category_id)
     return bill
 
 
@@ -879,6 +1258,357 @@ def category_stats(db: Session = Depends(get_db), user: User = Depends(get_curre
         .order_by(func.sum(Transaction.amount).desc())
     ).all()
     return [CategoryStat(category=name, color=color, amount=amount) for name, color, amount in rows]
+
+
+CZECH_MONTHS = [
+    "leden", "únor", "březen", "duben", "květen", "červen",
+    "červenec", "srpen", "září", "říjen", "listopad", "prosinec"
+]
+CZECH_MONTHS_SHORT = [
+    "led", "úno", "bře", "dub", "kvě", "čvn",
+    "čvc", "srp", "zář", "říj", "lis", "pro"
+]
+WEEKDAYS_CZ = ["Po", "Út", "St", "Čt", "Pá", "So", "Ne"]
+
+
+@app.get("/api/stats/report", response_model=ReportOut)
+def stats_report(
+    period: str = Query(default="month", pattern="^(day|week|month|year|all)$"),
+    ref_date: Optional[date] = None,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    today = date.today()
+    ref = ref_date or today
+
+    if period == "day":
+        start_date = ref
+        end_date = ref
+        prev_start_date = ref - timedelta(days=1)
+        prev_end_date = prev_start_date
+        period_label = f"{ref.day}. {CZECH_MONTHS[ref.month - 1]} {ref.year}"
+    elif period == "week":
+        start_date = ref - timedelta(days=ref.weekday())
+        end_date = start_date + timedelta(days=6)
+        prev_start_date = start_date - timedelta(days=7)
+        prev_end_date = end_date - timedelta(days=7)
+        week_num = ref.isocalendar()[1]
+        period_label = f"{week_num}. týden {ref.year} ({start_date.day}.–{end_date.day}. {CZECH_MONTHS_SHORT[end_date.month - 1]})"
+    elif period == "month":
+        start_date = ref.replace(day=1)
+        _, days_in_month = monthrange(ref.year, ref.month)
+        end_date = ref.replace(day=days_in_month)
+        prev_month_end = start_date - timedelta(days=1)
+        prev_start_date = prev_month_end.replace(day=1)
+        prev_end_date = prev_month_end
+        period_label = f"{CZECH_MONTHS[ref.month - 1].capitalize()} {ref.year}"
+    elif period == "year":
+        start_date = ref.replace(month=1, day=1)
+        end_date = ref.replace(month=12, day=31)
+        prev_start_date = ref.replace(year=ref.year - 1, month=1, day=1)
+        prev_end_date = ref.replace(year=ref.year - 1, month=12, day=31)
+        period_label = f"Rok {ref.year}"
+    else:
+        earliest = db.scalar(
+            select(func.min(Transaction.date)).where(Transaction.user_id == user.id)
+        ) or ref
+        start_date = earliest
+        end_date = today
+        prev_start_date = None
+        prev_end_date = None
+        period_label = "Celé období"
+
+    txs = db.scalars(
+        select(Transaction)
+        .options(joinedload(Transaction.category))
+        .where(
+            Transaction.user_id == user.id,
+            Transaction.date >= start_date,
+            Transaction.date <= end_date,
+        )
+        .order_by(Transaction.date.asc(), Transaction.id.asc())
+    ).unique().all()
+
+    income = sum(t.amount for t in txs if t.kind == "income")
+    expense = sum(t.amount for t in txs if t.kind == "expense")
+    balance = income - expense
+    tx_count = len(txs)
+
+    prev_income = None
+    prev_expense = None
+    prev_balance = None
+    if prev_start_date and prev_end_date:
+        prev_txs = db.scalars(
+            select(Transaction).where(
+                Transaction.user_id == user.id,
+                Transaction.date >= prev_start_date,
+                Transaction.date <= prev_end_date,
+            )
+        ).all()
+        prev_income = sum(t.amount for t in prev_txs if t.kind == "income")
+        prev_expense = sum(t.amount for t in prev_txs if t.kind == "expense")
+        prev_balance = prev_income - prev_expense
+
+    elapsed_days = max(1, (min(end_date, today) - start_date).days + 1)
+    daily_avg = math.floor(expense / elapsed_days)
+    savings_rate = max(0, round(((income - expense) / income) * 100)) if income > 0 else 0
+
+    from .schemas import DailyStat, CategoryShare, WalletReportItem, PaymentMethodShare, WeekdayStat, TopExpenseItem, WeeklyReportItem
+
+    daily_series: list[DailyStat] = []
+    if period in ("day", "week", "month"):
+        curr = start_date
+        while curr <= end_date:
+            day_txs = [t for t in txs if t.date == curr]
+            day_inc = sum(t.amount for t in day_txs if t.kind == "income")
+            day_exp = sum(t.amount for t in day_txs if t.kind == "expense")
+            lbl = WEEKDAYS_CZ[curr.weekday()] if period == "week" else str(curr.day)
+            daily_series.append(
+                DailyStat(
+                    date=curr.isoformat(),
+                    label=lbl,
+                    income=day_inc,
+                    expense=day_exp,
+                    balance=day_inc - day_exp,
+                )
+            )
+            curr += timedelta(days=1)
+    elif period == "year":
+        for m in range(1, 13):
+            m_txs = [t for t in txs if t.date.month == m]
+            m_inc = sum(t.amount for t in m_txs if t.kind == "income")
+            m_exp = sum(t.amount for t in m_txs if t.kind == "expense")
+            daily_series.append(
+                DailyStat(
+                    date=f"{ref.year}-{m:02d}-01",
+                    label=CZECH_MONTHS_SHORT[m - 1].capitalize(),
+                    income=m_inc,
+                    expense=m_exp,
+                    balance=m_inc - m_exp,
+                )
+            )
+    else:
+        curr = start_date.replace(day=1)
+        end_month = end_date.replace(day=1)
+        while curr <= end_month:
+            m_txs = [t for t in txs if t.date.year == curr.year and t.date.month == curr.month]
+            m_inc = sum(t.amount for t in m_txs if t.kind == "income")
+            m_exp = sum(t.amount for t in m_txs if t.kind == "expense")
+            daily_series.append(
+                DailyStat(
+                    date=curr.isoformat(),
+                    label=f"{CZECH_MONTHS_SHORT[curr.month - 1]} {str(curr.year)[2:]}",
+                    income=m_inc,
+                    expense=m_exp,
+                    balance=m_inc - m_exp,
+                )
+            )
+            if curr.month == 12:
+                curr = curr.replace(year=curr.year + 1, month=1)
+            else:
+                curr = curr.replace(month=curr.month + 1)
+
+    future_txs = db.scalars(
+        select(Transaction).where(
+            Transaction.user_id == user.id,
+            Transaction.date > end_date,
+        )
+    ).all()
+    future_delta = sum(t.amount if t.kind == "income" else -t.amount for t in future_txs)
+    closing_balance = user.wallet_balance - future_delta
+    start_period_balance = closing_balance - balance
+
+    cashflow_series: list[DailyStat] = []
+    running = start_period_balance
+    min_cf = running
+    max_cf = running
+    for pt in daily_series:
+        running += pt.balance
+        if running < min_cf:
+            min_cf = running
+        if running > max_cf:
+            max_cf = running
+        cashflow_series.append(
+            DailyStat(
+                date=pt.date,
+                label=pt.label,
+                income=pt.income,
+                expense=pt.expense,
+                balance=running,
+            )
+        )
+
+    exp_cat_map: dict[str, dict] = {}
+    for t in txs:
+        if t.kind == "expense":
+            c_name = t.category.name if t.category else "Bez kategorie"
+            c_col = t.category.color if t.category else "zinc"
+            if c_name not in exp_cat_map:
+                exp_cat_map[c_name] = {"category": c_name, "color": c_col, "amount": 0, "count": 0}
+            exp_cat_map[c_name]["amount"] += t.amount
+            exp_cat_map[c_name]["count"] += 1
+
+    expense_categories = [
+        CategoryShare(
+            category=v["category"],
+            amount=v["amount"],
+            color=v["color"],
+            count=v["count"],
+            percentage=round((v["amount"] / expense) * 100, 1) if expense > 0 else 0.0,
+        )
+        for v in sorted(exp_cat_map.values(), key=lambda x: x["amount"], reverse=True)
+    ]
+
+    inc_cat_map: dict[str, dict] = {}
+    for t in txs:
+        if t.kind == "income":
+            c_name = t.category.name if t.category else "Bez kategorie"
+            c_col = t.category.color if t.category else "emerald"
+            if c_name not in inc_cat_map:
+                inc_cat_map[c_name] = {"category": c_name, "color": c_col, "amount": 0, "count": 0}
+            inc_cat_map[c_name]["amount"] += t.amount
+            inc_cat_map[c_name]["count"] += 1
+
+    income_sources = [
+        CategoryShare(
+            category=v["category"],
+            amount=v["amount"],
+            color=v["color"],
+            count=v["count"],
+            percentage=round((v["amount"] / income) * 100, 1) if income > 0 else 0.0,
+        )
+        for v in sorted(inc_cat_map.values(), key=lambda x: x["amount"], reverse=True)
+    ]
+
+    user_wallets = sync_user_wallets_and_balance(db, user)
+    wallet_report: list[WalletReportItem] = []
+    for w in user_wallets:
+        w_txs = [
+            t for t in txs
+            if find_or_match_wallet(db, user.id, t.payment_method)
+            and find_or_match_wallet(db, user.id, t.payment_method).id == w.id
+        ]
+        w_mov = sum(t.amount if t.kind == "income" else -t.amount for t in w_txs)
+        wallet_report.append(
+            WalletReportItem(
+                id=w.id,
+                name=w.name,
+                color=w.color or "blue",
+                current_balance=w.balance,
+                movement=w_mov,
+            )
+        )
+
+    pm_map: dict[str, int] = {}
+    for t in txs:
+        if t.kind == "expense":
+            pm = t.payment_method or "Karta"
+            pm_map[pm] = pm_map.get(pm, 0) + t.amount
+    payment_methods = [
+        PaymentMethodShare(
+            name=k,
+            amount=v,
+            percentage=round((v / expense) * 100, 1) if expense > 0 else 0.0,
+        )
+        for k, v in sorted(pm_map.items(), key=lambda x: x[1], reverse=True)
+    ]
+
+    weekday_counts = {i: 0 for i in range(7)}
+    curr_d = start_date
+    while curr_d <= min(end_date, today):
+        weekday_counts[curr_d.weekday()] += 1
+        curr_d += timedelta(days=1)
+
+    weekday_totals = {i: 0 for i in range(7)}
+    for t in txs:
+        if t.kind == "expense":
+            weekday_totals[t.date.weekday()] += t.amount
+
+    weekday_averages = [
+        WeekdayStat(
+            day=WEEKDAYS_CZ[i],
+            amount=round(weekday_totals[i] / max(1, weekday_counts[i])),
+        )
+        for i in range(7)
+    ]
+
+    exp_txs = [t for t in txs if t.kind == "expense"]
+    exp_txs.sort(key=lambda x: x.amount, reverse=True)
+    top_expenses = [
+        TopExpenseItem(
+            id=t.id,
+            amount=t.amount,
+            note=t.note or (t.category.name if t.category else "Výdaj"),
+            category=t.category.name if t.category else "Bez kategorie",
+            color=t.category.color if t.category else "zinc",
+            date=t.date.isoformat(),
+            payment_method=t.payment_method or "Karta",
+        )
+        for t in exp_txs[:5]
+    ]
+
+    weekly_expenses: list[WeeklyReportItem] = []
+    if period in ("month", "all", "year"):
+        num_weeks = max(1, math.ceil((end_date - start_date).days / 7))
+        for w_idx in range(min(5, num_weeks)):
+            w_start = start_date + timedelta(days=w_idx * 7)
+            w_end = min(end_date, w_start + timedelta(days=6))
+            if w_start > today:
+                break
+            w_amt = sum(t.amount for t in txs if t.kind == "expense" and w_start <= t.date <= w_end)
+            weekly_expenses.append(
+                WeeklyReportItem(
+                    week=f"{w_start.day}.–{w_end.day}. {CZECH_MONTHS_SHORT[w_end.month - 1]}",
+                    amount=w_amt,
+                )
+            )
+    else:
+        for weeks_ago in range(3, -1, -1):
+            w_start = today - timedelta(days=today.weekday() + 7 * weeks_ago)
+            w_end = today if weeks_ago == 0 else w_start + timedelta(days=6)
+            w_amt = db.scalar(
+                select(func.coalesce(func.sum(Transaction.amount), 0)).where(
+                    Transaction.user_id == user.id,
+                    Transaction.kind == "expense",
+                    Transaction.date >= w_start,
+                    Transaction.date <= w_end,
+                )
+            ) or 0
+            weekly_expenses.append(
+                WeeklyReportItem(
+                    week=f"{w_start.day}.{w_start.month}.",
+                    amount=w_amt,
+                )
+            )
+
+    return ReportOut(
+        period=period,
+        period_label=period_label,
+        start_date=start_date.isoformat(),
+        end_date=end_date.isoformat(),
+        income=income,
+        expense=expense,
+        balance=balance,
+        prev_income=prev_income,
+        prev_expense=prev_expense,
+        prev_balance=prev_balance,
+        daily_avg=daily_avg,
+        tx_count=tx_count,
+        savings_rate=savings_rate,
+        current_total_balance=user.wallet_balance,
+        closing_balance=closing_balance,
+        min_cashflow=min_cf,
+        max_cashflow=max_cf,
+        daily_series=daily_series,
+        cashflow_series=cashflow_series,
+        expense_categories=expense_categories,
+        income_sources=income_sources,
+        wallets=wallet_report,
+        payment_methods=payment_methods,
+        weekday_averages=weekday_averages,
+        top_expenses=top_expenses,
+        weekly_expenses=weekly_expenses,
+    )
 
 
 @app.get("/api/stats/weekly")

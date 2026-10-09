@@ -18,13 +18,28 @@ class CategoryOut(BaseModel):
     name: str
     kind: Kind
     color: str
+    is_fixed: bool = False
+    user_id: Optional[int] = None
+
+
+class CategoryCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    kind: Kind
+    color: str = Field(default="zinc", max_length=20)
+    is_fixed: bool = False
+
+
+class CategoryUpdate(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    color: Optional[str] = Field(default=None, max_length=20)
+    is_fixed: Optional[bool] = None
 
 
 class TransactionCreate(BaseModel):
     amount: int = Field(gt=0, le=10_000_000)
     kind: Kind
     note: str = Field(default="", max_length=160)
-    payment_method: PaymentMethod = "Karta"
+    payment_method: str = Field(default="Karta", max_length=50)
     date: date
     category_id: int
 
@@ -73,6 +88,10 @@ class RecurringBillOut(BaseModel):
     due_day: int
     active: bool
     last_paid: Optional[date]
+    kind: Kind = "expense"
+    category_id: Optional[int] = None
+    category: Optional[CategoryOut] = None
+    payment_method: str = "Hlavní účet"
 
 
 class RecurringBillUpdate(BaseModel):
@@ -81,6 +100,9 @@ class RecurringBillUpdate(BaseModel):
     due_day: int = Field(ge=1, le=31)
     active: bool
     last_paid: Optional[date] = None
+    kind: Kind = "expense"
+    category_id: Optional[int] = None
+    payment_method: str = Field(default="Hlavní účet", max_length=50)
 
 
 class RecurringBillCreate(BaseModel):
@@ -88,6 +110,9 @@ class RecurringBillCreate(BaseModel):
     amount: int = Field(gt=0, le=10_000_000)
     due_day: int = Field(ge=1, le=31)
     active: bool = True
+    kind: Kind = "expense"
+    category_id: Optional[int] = None
+    payment_method: str = Field(default="Hlavní účet", max_length=50)
 
 
 class RecurringBillPaymentUpdate(BaseModel):
@@ -213,6 +238,34 @@ class CategoryStat(BaseModel):
     color: str
 
 
+class WalletOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    balance: int
+    color: str = "blue"
+    icon: str = "wallet"
+    is_default: bool = False
+    user_id: int
+
+
+class WalletCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    balance: int = Field(default=0, ge=-100_000_000, le=100_000_000)
+    color: str = Field(default="blue", max_length=20)
+    icon: str = Field(default="wallet", max_length=30)
+    is_default: bool = False
+
+
+class WalletUpdate(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    balance: int = Field(ge=-100_000_000, le=100_000_000)
+    color: str = Field(default="blue", max_length=20)
+    icon: str = Field(default="wallet", max_length=30)
+    is_default: bool = False
+
+
 class SummaryOut(BaseModel):
     balance: int
     card_balance: int
@@ -220,3 +273,84 @@ class SummaryOut(BaseModel):
     monthly_income: int
     monthly_expenses: int
     recent_transactions: list[TransactionOut]
+    wallets: list[WalletOut] = []
+
+
+class DailyStat(BaseModel):
+    date: str
+    label: str
+    income: int
+    expense: int
+    balance: int
+
+
+class CategoryShare(BaseModel):
+    category: str
+    amount: int
+    color: str
+    percentage: float
+    count: int
+
+
+class WalletReportItem(BaseModel):
+    id: int
+    name: str
+    color: str
+    current_balance: int
+    movement: int
+
+
+class PaymentMethodShare(BaseModel):
+    name: str
+    amount: int
+    percentage: float
+
+
+class WeekdayStat(BaseModel):
+    day: str
+    amount: int
+
+
+class TopExpenseItem(BaseModel):
+    id: int
+    amount: int
+    note: str
+    category: str
+    color: str
+    date: str
+    payment_method: str
+
+
+class WeeklyReportItem(BaseModel):
+    week: str
+    amount: int
+
+
+class ReportOut(BaseModel):
+    period: str
+    period_label: str
+    start_date: str
+    end_date: str
+    income: int
+    expense: int
+    balance: int
+    prev_income: Optional[int] = None
+    prev_expense: Optional[int] = None
+    prev_balance: Optional[int] = None
+    daily_avg: int
+    tx_count: int
+    savings_rate: int
+    current_total_balance: int
+    closing_balance: int
+    min_cashflow: int
+    max_cashflow: int
+    daily_series: list[DailyStat] = []
+    cashflow_series: list[DailyStat] = []
+    expense_categories: list[CategoryShare] = []
+    income_sources: list[CategoryShare] = []
+    wallets: list[WalletReportItem] = []
+    payment_methods: list[PaymentMethodShare] = []
+    weekday_averages: list[WeekdayStat] = []
+    top_expenses: list[TopExpenseItem] = []
+    weekly_expenses: list[WeeklyReportItem] = []
+

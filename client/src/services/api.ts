@@ -3,6 +3,7 @@ import type {
   BudgetLimit,
   AuthResponse,
   Category,
+  CategoryDraft,
   CategoryStat,
   DailyBudget,
   RecurringBill,
@@ -16,7 +17,11 @@ import type {
   RegisterDraft,
   SavingsGoal,
   SavingsGoalDraft,
+  Wallet,
+  WalletDraft,
   WalletBalances,
+  ReportData,
+  StatsPeriod,
 } from '../types/budget'
 
 const api = axios.create({
@@ -51,6 +56,18 @@ export const budgetApi = {
   async dailyBudget() {
     return (await api.get<DailyBudget>('/daily-budget')).data
   },
+  async wallets() {
+    return (await api.get<Wallet[]>('/wallets')).data
+  },
+  async createWallet(payload: WalletDraft) {
+    return (await api.post<Wallet>('/wallets', payload)).data
+  },
+  async updateWallet(id: number, payload: WalletDraft) {
+    return (await api.put<Wallet>(`/wallets/${id}`, payload)).data
+  },
+  async deleteWallet(id: number) {
+    await api.delete(`/wallets/${id}`)
+  },
   async updateWalletBalance(balances: WalletBalances) {
     return (await api.put<DailyBudget>('/wallet', balances)).data
   },
@@ -68,6 +85,15 @@ export const budgetApi = {
   },
   async categories() {
     return (await api.get<Category[]>('/categories')).data
+  },
+  async createCategory(payload: CategoryDraft) {
+    return (await api.post<Category>('/categories', payload)).data
+  },
+  async updateCategory(id: number, payload: Partial<CategoryDraft>) {
+    return (await api.put<Category>(`/categories/${id}`, payload)).data
+  },
+  async deleteCategory(id: number) {
+    await api.delete(`/categories/${id}`)
   },
   async budgets() {
     return (await api.get<BudgetLimit[]>('/budgets')).data
@@ -132,6 +158,10 @@ export const budgetApi = {
     if (path.startsWith('http://') || path.startsWith('https://')) return path
     const base = api.defaults.baseURL ?? ''
     return `${base.replace(/\/api\/?$/, '')}${path}`
+  },
+  async report(period: StatsPeriod = 'month', refDate?: string) {
+    const params = refDate ? { period, ref_date: refDate } : { period }
+    return (await api.get<ReportData>('/stats/report', { params })).data
   },
   async categoryStats() {
     return (await api.get<CategoryStat[]>('/stats/categories')).data

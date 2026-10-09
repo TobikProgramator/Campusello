@@ -13,9 +13,11 @@ class Category(Base):
     __tablename__ = "categories"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    name: Mapped[str] = mapped_column(String(80), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(80), index=True)
     kind: Mapped[str] = mapped_column(String(10), index=True)
     color: Mapped[str] = mapped_column(String(20), default="zinc")
+    is_fixed: Mapped[bool] = mapped_column(Boolean, default=False)
+    user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
     transactions: Mapped[list["Transaction"]] = relationship(back_populates="category")
     budget_limits: Mapped[list["BudgetLimit"]] = relationship(back_populates="category")
 
@@ -31,6 +33,7 @@ class Transaction(Base):
     date: Mapped[date] = mapped_column(Date, index=True)
     category_id: Mapped[int] = mapped_column(ForeignKey("categories.id", ondelete="RESTRICT"))
     user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), index=True)
+    recurring_bill_id: Mapped[Optional[int]] = mapped_column(ForeignKey("recurring_bills.id", ondelete="SET NULL"), nullable=True)
     category: Mapped[Category] = relationship(back_populates="transactions")
 
 
@@ -55,6 +58,10 @@ class RecurringBill(Base):
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     last_paid: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(10), default="expense")
+    category_id: Mapped[Optional[int]] = mapped_column(ForeignKey("categories.id", ondelete="SET NULL"), nullable=True)
+    payment_method: Mapped[str] = mapped_column(String(30), default="Hlavní účet")
+    category: Mapped[Optional[Category]] = relationship()
 
 
 class User(Base):
@@ -83,4 +90,16 @@ class SavingsGoal(Base):
     current_amount: Mapped[int] = mapped_column(Integer, default=0)
     color: Mapped[str] = mapped_column(String(20), default="blue")
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+
+
+class Wallet(Base):
+    __tablename__ = "wallets"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(100))
+    balance: Mapped[int] = mapped_column(Integer, default=0)
+    color: Mapped[str] = mapped_column(String(20), default="blue")
+    icon: Mapped[str] = mapped_column(String(30), default="wallet")
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
 
