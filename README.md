@@ -21,7 +21,7 @@ server/
     main.py           # FastAPI application and API endpoints
     models.py         # SQLAlchemy entities
     schemas.py        # Pydantic request/response schemas
-    seed.py           # Czech starter categories, budget caps and bills
+    seed.py           # Czech starter categories
 ```
 
 ## Run locally

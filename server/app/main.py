@@ -164,25 +164,6 @@ def migrate_legacy_columns() -> None:
             )
             user_columns.add("expected_income")
 
-        try:
-            users_res = connection.execute(text("SELECT id FROM users")).fetchall()
-            cat_res = connection.execute(text("SELECT id FROM categories WHERE name = 'Kapesné od rodičů'")).fetchone()
-            cat_id = cat_res[0] if cat_res else None
-            for (u_id,) in users_res:
-                existing_inc = connection.execute(
-                    text("SELECT id FROM recurring_bills WHERE user_id = :uid AND kind = 'income'"),
-                    {"uid": u_id}
-                ).fetchone()
-                if not existing_inc:
-                    connection.execute(
-                        text("""
-                            INSERT INTO recurring_bills (user_id, name, amount, due_day, active, last_paid, kind, category_id, payment_method)
-                            VALUES (:uid, 'Child Support', 10000, 15, 1, NULL, 'income', :cid, 'Hlavní účet')
-                        """),
-                        {"uid": u_id, "cid": cat_id}
-                    )
-        except Exception:
-            pass
 
         # Create wallets table if missing and seed default wallets
         try:
