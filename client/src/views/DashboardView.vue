@@ -140,7 +140,7 @@ async function deleteGoal(goal: SavingsGoal) {
   <div class="space-y-6">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h1 class="text-lg font-bold tracking-tight text-zinc-900 dark:text-white">Přehled</h1>
+        <h1 class="text-lg font-bold tracking-tight text-zinc-900 dark:text-white">Dashboard</h1>
         <p class="mt-0.5 text-xs text-zinc-400">Přehled peněženek, denních limitů a rozpočtů.</p>
       </div>
       <button

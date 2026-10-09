@@ -18,7 +18,7 @@ const router = createRouter({
       component: AppLayout,
       meta: { requiresAuth: true },
       children: [
-        { path: '', name: 'dashboard', component: DashboardView, meta: { title: 'Přehled' } },
+        { path: '', name: 'dashboard', component: DashboardView, meta: { title: 'Dashboard' } },
         { path: 'transakce', name: 'transactions', component: TransactionsView, meta: { title: 'Transakce' } },
         { path: 'rozpocty', name: 'budgets', component: BudgetsView, meta: { title: 'Rozpočty' } },
         { path: 'prehledy', name: 'reports', component: ReportsView, meta: { title: 'Přehledy' } },

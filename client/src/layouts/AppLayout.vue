@@ -12,9 +12,9 @@ const preferences = usePreferencesStore()
 const profile = useProfileStore()
 const auth = useAuthStore()
 const modalOpen = ref(false)
-const title = computed(() => String(route.meta.title || 'Přehled'))
+const title = computed(() => String(route.meta.title || 'Dashboard'))
 const nav = [
-  { label: 'Přehled', path: '/', icon: Home },
+  { label: 'Dashboard', path: '/', icon: Home },
   { label: 'Transakce', path: '/transakce', icon: ArrowLeftRight },
   { label: 'Rozpočty', path: '/rozpocty', icon: WalletCards },
   { label: 'Přehledy', path: '/prehledy', icon: ChartNoAxesCombined },
