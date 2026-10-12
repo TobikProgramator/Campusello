@@ -428,28 +428,70 @@ function formatTxDate(dateStr: string) {
               stroke-linejoin="round"
             />
 
-            <!-- Data Point Circles (larger tap area for phones) -->
-            <circle
+            <!-- Data Point Circles with stable hitbox and active indicator -->
+            <g
               v-for="(p, i) in cashflowPoints"
-              :key="i"
-              :cx="p.x"
-              :cy="p.y"
-              r="4.5"
-              class="cursor-pointer fill-white stroke-blue-600 stroke-2 transition hover:scale-150 hover:fill-blue-600 dark:fill-zinc-900"
+              :key="p.pt.date || i"
+              class="cursor-pointer"
               @mouseenter="hoveredCashflow = { date: p.pt.date, balance: p.pt.balance, label: p.pt.label }"
               @mouseleave="hoveredCashflow = null"
               @click="hoveredCashflow = hoveredCashflow?.date === p.pt.date ? null : { date: p.pt.date, balance: p.pt.balance, label: p.pt.label }"
-            />
+            >
+              <!-- Vertical dashed indicator when active -->
+              <line
+                v-if="hoveredCashflow?.date === p.pt.date"
+                :x1="p.x"
+                y1="16"
+                :x2="p.x"
+                y2="164"
+                stroke="#3b82f6"
+                stroke-width="1.5"
+                stroke-dasharray="3 3"
+                class="pointer-events-none opacity-40 dark:opacity-60"
+              />
+
+              <!-- Outer glow halo when active -->
+              <circle
+                v-if="hoveredCashflow?.date === p.pt.date"
+                :cx="p.x"
+                :cy="p.y"
+                r="10"
+                class="pointer-events-none fill-blue-500/20 dark:fill-blue-400/25"
+              />
+
+              <!-- Visible circle (radius changes without transform or coordinate displacement) -->
+              <circle
+                :cx="p.x"
+                :cy="p.y"
+                :r="hoveredCashflow?.date === p.pt.date ? 6 : 4"
+                class="pointer-events-none transition-all duration-150"
+                :class="
+                  hoveredCashflow?.date === p.pt.date
+                    ? 'fill-blue-600 stroke-white stroke-2 dark:stroke-zinc-900'
+                    : 'fill-white stroke-blue-600 stroke-2 dark:fill-zinc-900'
+                "
+              />
+
+              <!-- Transparent hit target with generous radius that never shifts -->
+              <circle
+                :cx="p.x"
+                :cy="p.y"
+                r="14"
+                fill="transparent"
+              />
+            </g>
           </svg>
         </div>
 
         <!-- Axis Footers -->
-        <div class="mt-2 flex flex-wrap items-center justify-between gap-1 text-[11px] text-zinc-400">
-          <span>min {{ preferences.displayMoney(report?.min_cashflow ?? 0) }}</span>
-          <span v-if="hoveredCashflow" class="rounded bg-blue-50 px-2 py-0.5 font-semibold text-blue-600 dark:bg-blue-950/60 dark:text-blue-400">
-            {{ hoveredCashflow.label }} ({{ hoveredCashflow.date }}): {{ preferences.displayMoney(hoveredCashflow.balance) }}
-          </span>
-          <span>max {{ preferences.displayMoney(report?.max_cashflow ?? 0) }}</span>
+        <div class="mt-2 flex min-h-[22px] items-center justify-between gap-1 text-[11px] text-zinc-400">
+          <span class="shrink-0">min {{ preferences.displayMoney(report?.min_cashflow ?? 0) }}</span>
+          <div class="flex-1 px-2 text-center">
+            <span v-if="hoveredCashflow" class="inline-block rounded bg-blue-50 px-2 py-0.5 font-semibold text-blue-600 dark:bg-blue-950/60 dark:text-blue-400">
+              {{ hoveredCashflow.label }} ({{ hoveredCashflow.date }}): {{ preferences.displayMoney(hoveredCashflow.balance) }}
+            </span>
+          </div>
+          <span class="shrink-0">max {{ preferences.displayMoney(report?.max_cashflow ?? 0) }}</span>
         </div>
       </div>
       <div v-else class="py-10 text-center text-xs text-zinc-400 sm:py-12">
