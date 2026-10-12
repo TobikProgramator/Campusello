@@ -6,12 +6,18 @@ import TransactionModal from '../components/TransactionModal.vue'
 import { usePreferencesStore } from '../stores/preferences'
 import { useProfileStore } from '../stores/profile'
 import { useAuthStore } from '../stores/auth'
+import { getRandomStudentTip, type StudentTip } from '../constants/studentTips'
 
 const route = useRoute()
 const preferences = usePreferencesStore()
 const profile = useProfileStore()
 const auth = useAuthStore()
 const modalOpen = ref(false)
+const studentTip = ref<StudentTip>(getRandomStudentTip())
+
+function nextStudentTip() {
+  studentTip.value = getRandomStudentTip(studentTip.value.id)
+}
 const title = computed(() => String(route.meta.title || 'Dashboard'))
 const nav = [
   { label: 'Dashboard', path: '/', icon: Home },
@@ -37,9 +43,30 @@ onMounted(() => { void profile.load() })
         </RouterLink>
       </nav>
       <div class="mt-auto">
-        <div class="mb-4 rounded-2xl border border-blue-100 bg-blue-50/70 p-3.5 dark:border-blue-950/60 dark:bg-blue-950/30">
-          <div class="mb-2 flex items-center gap-2 text-xs font-semibold text-blue-900 dark:text-blue-300"><CircleHelp :size="15" class="text-blue-600 dark:text-blue-400" />Studentský tip</div>
-          <p class="text-[11px] leading-relaxed text-blue-950/70 dark:text-blue-300/80">Malé výdaje se rychle nasčítají. Zapisuj je průběžně.</p>
+        <!-- Studentský tip (náhodný při každém načtení + kliknutím další) -->
+        <div
+          class="group relative mb-4 cursor-pointer rounded-2xl border border-blue-100/90 bg-blue-50/70 p-3.5 transition-all hover:border-blue-200 hover:bg-blue-50/90 hover:shadow-xs dark:border-blue-950/60 dark:bg-blue-950/30 dark:hover:border-blue-900 dark:hover:bg-blue-950/50"
+          title="Klepnutím zobrazíš další tip"
+          @click="nextStudentTip"
+        >
+          <div class="mb-2 flex items-center justify-between text-xs font-semibold text-blue-900 dark:text-blue-300">
+            <span class="flex items-center gap-1.5">
+              <CircleHelp :size="15" class="text-blue-600 dark:text-blue-400" />
+              <span>Studentský tip</span>
+            </span>
+            <span
+              v-if="studentTip.tag"
+              class="rounded-md bg-blue-100/80 px-1.5 py-0.5 text-[9px] font-semibold text-blue-700 transition group-hover:bg-blue-200/90 dark:bg-blue-900/40 dark:text-blue-300"
+            >
+              {{ studentTip.tag }}
+            </span>
+          </div>
+          <p class="text-[11px] leading-relaxed text-blue-950/80 dark:text-blue-200/90">
+            {{ studentTip.text }}
+          </p>
+          <div class="mt-2 flex items-center justify-end text-[10px] font-medium text-blue-600/70 dark:text-blue-400/70 transition-opacity">
+            <span class="group-hover:underline">Další tip ↻</span>
+          </div>
         </div>
         <button class="nav-link w-full" @click="preferences.darkMode = !preferences.darkMode">
           <component :is="preferences.darkMode ? Sun : Moon" :size="17" /><span>{{ preferences.darkMode ? 'Světlý režim' : 'Tmavý režim' }}</span>

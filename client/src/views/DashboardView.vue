@@ -4,6 +4,7 @@ import {
   ArrowDownLeft,
   ArrowRight,
   ArrowUpRight,
+  CircleHelp,
   CirclePlus,
   CreditCard,
   Pencil,
@@ -14,6 +15,7 @@ import {
 } from 'lucide-vue-next'
 import { useTransactionsStore } from '../stores/transactions'
 import { usePreferencesStore } from '../stores/preferences'
+import { getRandomStudentTip, type StudentTip } from '../constants/studentTips'
 import { budgetApi } from '../services/api'
 import WalletModal from '../components/WalletModal.vue'
 import ExpectedIncomeModal from '../components/ExpectedIncomeModal.vue'
@@ -31,6 +33,11 @@ const savingsModalOpen = ref(false)
 const editingGoal = ref<SavingsGoal | null>(null)
 const budgets = ref<BudgetLimit[]>([])
 const savingsGoals = ref<SavingsGoal[]>([])
+const mobileTip = ref<StudentTip>(getRandomStudentTip())
+
+function nextMobileTip() {
+  mobileTip.value = getRandomStudentTip(mobileTip.value.id)
+}
 
 function openAddWallet() {
   editingWallet.value = null
@@ -157,6 +164,31 @@ async function deleteGoal(goal: SavingsGoal) {
       class="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
     >
       {{ store.error }}
+    </div>
+
+    <!-- Studentský tip pro mobilní zařízení (na desktopu je v postranním panelu) -->
+    <div
+      class="flex md:hidden cursor-pointer items-start gap-3 rounded-2xl border border-blue-100 bg-blue-50/70 p-3.5 transition active:scale-[0.99] dark:border-blue-950/60 dark:bg-blue-950/30"
+      title="Klepnutím zobrazíš další tip"
+      @click="nextMobileTip"
+    >
+      <span class="grid size-7 shrink-0 place-items-center rounded-lg bg-blue-100 text-blue-600 dark:bg-blue-900/40 dark:text-blue-400">
+        <CircleHelp :size="16" />
+      </span>
+      <div class="min-w-0 flex-1">
+        <div class="flex items-center justify-between gap-1">
+          <span class="text-xs font-semibold text-blue-900 dark:text-blue-300">Studentský tip</span>
+          <span v-if="mobileTip.tag" class="rounded bg-blue-100/90 px-1.5 py-0.5 text-[9px] font-semibold text-blue-700 dark:bg-blue-900/50 dark:text-blue-300">
+            {{ mobileTip.tag }}
+          </span>
+        </div>
+        <p class="mt-1 text-[11px] leading-relaxed text-blue-950/80 dark:text-blue-200/90">
+          {{ mobileTip.text }}
+        </p>
+        <div class="mt-1.5 flex items-center justify-end text-[10px] font-medium text-blue-600/75 dark:text-blue-400/75">
+          <span>Další tip ↻</span>
+        </div>
+      </div>
     </div>
 
     <div class="grid gap-6 lg:grid-cols-2">
