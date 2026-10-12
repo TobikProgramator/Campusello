@@ -57,6 +57,7 @@ class RecurringBill(Base):
     due_day: Mapped[int] = mapped_column(Integer)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     last_paid: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    last_notified_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), index=True)
     kind: Mapped[str] = mapped_column(String(10), default="expense")
     category_id: Mapped[Optional[int]] = mapped_column(ForeignKey("categories.id", ondelete="SET NULL"), nullable=True)

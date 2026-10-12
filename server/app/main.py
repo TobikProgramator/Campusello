@@ -10,7 +10,7 @@ from calendar import monthrange
 from datetime import date, timedelta
 from io import BytesIO
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Union
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, File, HTTPException, Query, Response, UploadFile
@@ -109,6 +109,20 @@ def migrate_legacy_columns() -> None:
             if "payment_method" not in bill_columns:
                 connection.execute(
                     text("ALTER TABLE recurring_bills ADD COLUMN payment_method VARCHAR(30) NOT NULL DEFAULT 'Hlavní účet'")
+                )
+            if "last_notified_date" not in bill_columns:
+                connection.execute(
+                    text("ALTER TABLE recurring_bills ADD COLUMN last_notified_date DATE")
+                )
+        if inspector.has_table("push_subscriptions"):
+            push_columns = {column["name"] for column in inspector.get_columns("push_subscriptions")}
+            if "last_daily_limit_notified" not in push_columns:
+                connection.execute(
+                    text("ALTER TABLE push_subscriptions ADD COLUMN last_daily_limit_notified DATE")
+                )
+            if "last_bill_notified_date" not in push_columns:
+                connection.execute(
+                    text("ALTER TABLE push_subscriptions ADD COLUMN last_bill_notified_date DATE")
                 )
         if inspector.has_table("categories"):
             cat_columns = {column["name"] for column in inspector.get_columns("categories")}
@@ -1199,10 +1213,6 @@ def delete_savings_goal(
 
 @app.get("/api/recurring-bills", response_model=list[RecurringBillOut])
 def list_bills(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    try:
-        check_and_send_recurring_bills_push(db, user)
-    except Exception as e:
-        print(f"Error checking recurring bills push on list: {e}")
     return db.scalars(
         select(RecurringBill)
         .options(joinedload(RecurringBill.category))
@@ -1793,33 +1803,68 @@ def export_data(
 def check_and_send_budget_and_daily_limit_push(
     db: Session,
     user: User,
-    target_date: date,
+    target_date: Union[date, str],
     category_id: Optional[int] = None,
-) -> None:
+) -> list[str]:
+    if isinstance(target_date, str):
+        try:
+            target_date = date.fromisoformat(target_date)
+        except Exception:
+            target_date = date.today()
+
     subs = db.scalars(
         select(PushSubscription).where(
             PushSubscription.user_id == user.id,
-            PushSubscription.notify_daily_limit.is_(True),
+            or_(PushSubscription.notify_daily_limit.is_(True), PushSubscription.notify_daily_limit.is_(None)),
         )
     ).all()
+    print(f"[Push Debug] check_and_send_budget_and_daily_limit_push user={user.id}, cat={category_id}, target_date={target_date}, subs_count={len(subs)}")
     if not subs:
-        return
+        return []
 
     today = date.today()
+    total_days_in_month = monthrange(today.year, today.month)[1]
     start_of_month = today.replace(day=1)
-    end_of_month = today.replace(day=monthrange(today.year, today.month)[1])
+    end_of_month = today.replace(day=total_days_in_month)
     expired_ids = []
+    notified_alerts: list[str] = []
+    cat_alert_sent = False
 
     # 1. Check category budget limit
     if category_id:
+        category = db.get(Category, category_id)
         budget = db.scalar(
             select(BudgetLimit).where(
                 BudgetLimit.user_id == user.id,
                 BudgetLimit.category_id == category_id,
             )
         )
+        # Fallback to match by category name or keyword (e.g. 'Menza & Obědy' vs 'Menza a jídlo')
+        if not budget and category:
+            similar_cats = db.scalars(
+                select(Category).where(
+                    or_(Category.user_id == user.id, Category.user_id.is_(None)),
+                    Category.kind == "expense",
+                )
+            ).all()
+            target_norm = category.name.lower().replace("&", "a").replace("  ", " ").strip()
+            for c in similar_cats:
+                if c.id != category_id:
+                    c_norm = c.name.lower().replace("&", "a").replace("  ", " ").strip()
+                    if c_norm == target_norm or ("menza" in c_norm and "menza" in target_norm):
+                        alt_b = db.scalar(
+                            select(BudgetLimit).where(
+                                BudgetLimit.user_id == user.id,
+                                BudgetLimit.category_id == c.id,
+                            )
+                        )
+                        if alt_b:
+                            budget = alt_b
+                            print(f"[Push Debug] Matched budget limit via similar category: {c.name} (id={c.id})")
+                            break
+
         if budget and budget.monthly_limit > 0:
-            category = db.get(Category, category_id)
+            cat_name = category.name if category else "Kategorie"
             month_spent = db.scalar(
                 select(func.coalesce(func.sum(Transaction.amount), 0)).where(
                     Transaction.user_id == user.id,
@@ -1829,26 +1874,63 @@ def check_and_send_budget_and_daily_limit_push(
                     Transaction.date <= end_of_month,
                 )
             ) or 0
+
+            today_cat_spent = db.scalar(
+                select(func.coalesce(func.sum(Transaction.amount), 0)).where(
+                    Transaction.user_id == user.id,
+                    Transaction.category_id == category_id,
+                    Transaction.kind == "expense",
+                    Transaction.date == target_date,
+                )
+            ) or 0
+
+            daily_cat_lim = math.floor(budget.monthly_limit / total_days_in_month)
+            print(f"[Push Debug] Category '{cat_name}': month_spent={month_spent}/{budget.monthly_limit}, today_spent={today_cat_spent}/{daily_cat_lim}")
+
+            # Case A: Monthly budget exceeded
             if month_spent > budget.monthly_limit:
                 over = month_spent - budget.monthly_limit
-                cat_name = category.name if category else "Kategorie"
-                cat_title = f"⚠️ Překročen rozpočet: {cat_name}"
-                cat_body = f"V kategorii {cat_name} jsi utratil {month_spent} Kč z měsíčního limitu {budget.monthly_limit} Kč (+{over} Kč nad limit)."
+                cat_title = f"⚠️ Překročen měsíční rozpočet: {cat_name}"
+                cat_body = f"V kategorii {cat_name} jsi vyčerpal {month_spent} Kč z měsíčního limitu {budget.monthly_limit} Kč (+{over} Kč nad limit)."
                 for s in subs:
-                    success = send_web_push(
+                    success, is_expired = send_web_push(
                         endpoint=s.endpoint,
                         p256dh=s.p256dh,
                         auth=s.auth,
                         title=cat_title,
                         body=cat_body,
                         url="/rozpocty",
-                        tag=f"budget-limit-{category_id}",
+                        tag=f"budget-limit-month-{budget.category_id}",
                     )
-                    if not success:
+                    if success:
+                        cat_alert_sent = True
+                        notified_alerts.append(cat_title)
+                    elif is_expired:
                         expired_ids.append(s.id)
 
-    # 2. Check safe daily limit
-    if target_date == today:
+            # Case B: Daily budget for category exceeded (if monthly limit alert not triggered)
+            elif daily_cat_lim > 0 and today_cat_spent > daily_cat_lim:
+                over = today_cat_spent - daily_cat_lim
+                cat_title = f"⚠️ Překročen denní rozpočet: {cat_name}"
+                cat_body = f"V kategorii {cat_name} jsi dnes utratil {today_cat_spent} Kč z doporučených {daily_cat_lim} Kč (+{over} Kč nad denní limit)."
+                for s in subs:
+                    success, is_expired = send_web_push(
+                        endpoint=s.endpoint,
+                        p256dh=s.p256dh,
+                        auth=s.auth,
+                        title=cat_title,
+                        body=cat_body,
+                        url="/rozpocty",
+                        tag=f"budget-limit-daily-{budget.category_id}",
+                    )
+                    if success:
+                        cat_alert_sent = True
+                        notified_alerts.append(cat_title)
+                    elif is_expired:
+                        expired_ids.append(s.id)
+
+    # 2. Check overall safe daily limit (if target_date == today and no category alert was just sent)
+    if target_date == today and not cat_alert_sent:
         balance = user.wallet_balance
         bills = db.scalars(
             select(RecurringBill).where(
@@ -1867,7 +1949,7 @@ def check_and_send_budget_and_daily_limit_push(
             if getattr(bill, "kind", "expense") == "income"
             and (bill.last_paid is None or (bill.last_paid.year, bill.last_paid.month) != (today.year, today.month))
         )
-        remaining_days = max(1, monthrange(today.year, today.month)[1] - today.day + 1)
+        remaining_days = max(1, total_days_in_month - today.day + 1)
         expected_inc = (getattr(user, "expected_income", 0) or 0) + unpaid_income
         daily_limit = math.floor((balance - unpaid + expected_inc) / remaining_days)
 
@@ -1879,16 +1961,17 @@ def check_and_send_budget_and_daily_limit_push(
             )
         ) or 0
 
+        print(f"[Push Debug] Overall safe daily limit: today_spent={today_spent}/{daily_limit}")
         if (daily_limit > 0 and today_spent > daily_limit) or (daily_limit <= 0 and today_spent > 0):
             over = today_spent - max(0, daily_limit)
             title = "⚠️ Překročen denní limit"
             if daily_limit > 0:
-                body = f"Dnes jsi utratil {today_spent} Kč z doporučeného limitu {daily_limit} Kč (+{over} Kč nad limit)."
+                body = f"Dnes jsi utratil celkem {today_spent} Kč z doporučeného limitu {daily_limit} Kč (+{over} Kč nad limit)."
             else:
-                body = f"Dnes jsi utratil {today_spent} Kč, ačkoliv tvůj doporučený denní limit je vyčerpaný (0 Kč)."
+                body = f"Dnes jsi utratil celkem {today_spent} Kč, ačkoliv tvůj doporučený denní limit je vyčerpaný (0 Kč)."
 
             for s in subs:
-                success = send_web_push(
+                success, is_expired = send_web_push(
                     endpoint=s.endpoint,
                     p256dh=s.p256dh,
                     auth=s.auth,
@@ -1897,12 +1980,16 @@ def check_and_send_budget_and_daily_limit_push(
                     url="/",
                     tag="daily-limit-alert",
                 )
-                if not success:
+                if success:
+                    notified_alerts.append(title)
+                elif is_expired:
                     expired_ids.append(s.id)
 
     if expired_ids:
         db.execute(delete(PushSubscription).where(PushSubscription.id.in_(expired_ids)))
-    db.commit()
+        db.commit()
+
+    return notified_alerts
 
 
 def check_and_send_daily_limit_push(db: Session, user: User, target_date: date) -> None:
@@ -1914,9 +2001,10 @@ def check_and_send_recurring_bills_push(db: Session, user: User) -> list[str]:
     subs = db.scalars(
         select(PushSubscription).where(
             PushSubscription.user_id == user.id,
-            PushSubscription.notify_recurring_bills.is_(True),
+            or_(PushSubscription.notify_recurring_bills.is_(True), PushSubscription.notify_recurring_bills.is_(None)),
         )
     ).all()
+    print(f"[Push Debug] check_and_send_recurring_bills_push user={user.id}, subs_count={len(subs)}")
     if not subs:
         return []
 
@@ -1928,11 +2016,18 @@ def check_and_send_recurring_bills_push(db: Session, user: User) -> list[str]:
         )
     ).all()
 
-    notified = []
-    expired_ids = []
+    notified: list[str] = []
+    expired_ids: list[int] = []
+    bills_to_update: list[RecurringBill] = []
+
     for bill in bills:
         # Check if already paid this month
         if bill.last_paid and (bill.last_paid.year, bill.last_paid.month) == (today.year, today.month):
+            continue
+
+        # Daily deduplication: only notify once per day for each bill!
+        if bill.last_notified_date == today:
+            print(f"[Push Debug] Bill '{bill.name}' (id={bill.id}) already notified today ({today}), skipping")
             continue
 
         # Calculate exact days ahead
@@ -1960,8 +2055,9 @@ def check_and_send_recurring_bills_push(db: Session, user: User) -> list[str]:
             title = f"📅 Blíží se platba: {bill.name}"
             body = f"Platba {bill.amount} Kč ({bill.name}) je splatná {when_str}. Zkontroluj stav financí."
 
+            bill_sent = False
             for s in subs:
-                success = send_web_push(
+                success, is_expired = send_web_push(
                     endpoint=s.endpoint,
                     p256dh=s.p256dh,
                     auth=s.auth,
@@ -1971,13 +2067,22 @@ def check_and_send_recurring_bills_push(db: Session, user: User) -> list[str]:
                     tag=f"bill-due-{bill.id}",
                 )
                 if success:
-                    notified.append(f"{bill.name} ({when_str})")
-                else:
+                    bill_sent = True
+                elif is_expired:
                     expired_ids.append(s.id)
+
+            if bill_sent:
+                bill.last_notified_date = today
+                bills_to_update.append(bill)
+                notified.append(f"{bill.name} ({when_str})")
+                print(f"[Push Debug] Bill '{bill.name}' notified for {when_str}, marked last_notified_date={today}")
 
     if expired_ids:
         db.execute(delete(PushSubscription).where(PushSubscription.id.in_(expired_ids)))
-    db.commit()
+
+    if bills_to_update or expired_ids:
+        db.commit()
+
     return notified
 
 
@@ -2102,7 +2207,7 @@ def test_push_notification(
 
     for item in tests_to_send:
         for s in subs:
-            success = send_web_push(
+            success, is_expired = send_web_push(
                 endpoint=s.endpoint,
                 p256dh=s.p256dh,
                 auth=s.auth,
@@ -2113,14 +2218,8 @@ def test_push_notification(
             )
             if success:
                 sent += 1
-            else:
+            elif is_expired:
                 expired_ids.append(s.id)
-
-    # Also check if any real recurring bills are due
-    try:
-        check_and_send_recurring_bills_push(db, user)
-    except Exception:
-        pass
 
     if expired_ids:
         db.execute(delete(PushSubscription).where(PushSubscription.id.in_(expired_ids)))

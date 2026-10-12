@@ -86,7 +86,13 @@ def send_web_push(
     body: str,
     url: str = "/",
     tag: Optional[str] = None,
-) -> bool:
+) -> tuple[bool, bool]:
+    """Sends a web push notification.
+
+    Returns:
+        (success: bool, is_expired: bool)
+        is_expired is True ONLY if the push service returned HTTP 404 or 410 (unsubscribed).
+    """
     _, vapid_obj = get_vapid_instance()
     payload = json.dumps({
         "title": title,
@@ -113,12 +119,12 @@ def send_web_push(
             vapid_claims={"sub": VAPID_CLAIM_EMAIL},
             ttl=86400,
         )
-        return True
+        return True, False
     except pywebpush.WebPushException as ex:
-        print(f"Web push error: {ex}")
-        if ex.response is not None and ex.response.status_code in (404, 410):
-            return False
-        return False
+        status = ex.response.status_code if ex.response is not None else None
+        print(f"Web push error (status {status}): {ex}")
+        is_expired = status in (404, 410)
+        return False, is_expired
     except Exception as ex:
         print(f"Unexpected push error: {ex}")
-        return False
+        return False, False
