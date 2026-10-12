@@ -23,6 +23,8 @@ import type {
   ReportData,
   StatsPeriod,
   ExchangeRateResponse,
+  PushSettings,
+  PushTestResult,
 } from '../types/budget'
 
 const api = axios.create({
@@ -186,5 +188,31 @@ export const budgetApi = {
     return (await api.get<ExchangeRateResponse>(`/exchange-rates/${currency.toLowerCase()}`, {
       params: force ? { force: true } : undefined,
     })).data
+  },
+  async getVapidPublicKey() {
+    return (await api.get<{ public_key: string }>('/notifications/vapid-public-key')).data.public_key
+  },
+  async getNotificationSettings() {
+    return (await api.get<PushSettings>('/notifications/settings')).data
+  },
+  async updateNotificationSettings(payload: Partial<PushSettings>) {
+    return (await api.put<PushSettings>('/notifications/settings', payload)).data
+  },
+  async subscribePush(payload: {
+    endpoint: string
+    keys: { p256dh: string; auth: string }
+    notify_daily_limit?: boolean
+    notify_recurring_bills?: boolean
+  }) {
+    return (await api.post<PushSettings>('/notifications/subscribe', payload)).data
+  },
+  async unsubscribePush(endpoint: string) {
+    return (await api.post('/notifications/unsubscribe', { endpoint })).data
+  },
+  async testPushNotification() {
+    return (await api.post<PushTestResult>('/notifications/test')).data
+  },
+  async checkRecurringBillsPush() {
+    return (await api.post<{ notified: string[]; count: number }>('/notifications/check-recurring')).data
   },
 }

@@ -103,3 +103,17 @@ class Wallet(Base):
     is_default: Mapped[bool] = mapped_column(Boolean, default=False)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
 
+
+class PushSubscription(Base):
+    __tablename__ = "push_subscriptions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    endpoint: Mapped[str] = mapped_column(String(600), unique=True, index=True)
+    p256dh: Mapped[str] = mapped_column(String(200))
+    auth: Mapped[str] = mapped_column(String(100))
+    notify_daily_limit: Mapped[bool] = mapped_column(Boolean, default=True)
+    notify_recurring_bills: Mapped[bool] = mapped_column(Boolean, default=True)
+    last_daily_limit_notified: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    last_bill_notified_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+

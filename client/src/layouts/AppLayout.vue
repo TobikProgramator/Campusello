@@ -6,12 +6,15 @@ import TransactionModal from '../components/TransactionModal.vue'
 import { usePreferencesStore } from '../stores/preferences'
 import { useProfileStore } from '../stores/profile'
 import { useAuthStore } from '../stores/auth'
+import { useNotificationsStore } from '../stores/notifications'
+import { budgetApi } from '../services/api'
 import { getRandomStudentTip, type StudentTip } from '../constants/studentTips'
 
 const route = useRoute()
 const preferences = usePreferencesStore()
 const profile = useProfileStore()
 const auth = useAuthStore()
+const notifications = useNotificationsStore()
 const modalOpen = ref(false)
 const studentTip = ref<StudentTip>(getRandomStudentTip())
 
@@ -26,7 +29,17 @@ const nav = [
   { label: 'Přehledy', path: '/prehledy', icon: ChartNoAxesCombined },
   { label: 'Nastavení', path: '/nastaveni', icon: Settings2 },
 ]
-onMounted(() => { void profile.load() })
+onMounted(async () => {
+  void profile.load()
+  try {
+    await notifications.init()
+    if (notifications.isSubscribed) {
+      await budgetApi.checkRecurringBillsPush().catch(() => {})
+    }
+  } catch {
+    // Non-blocking notification init
+  }
+})
 </script>
 
 <template>

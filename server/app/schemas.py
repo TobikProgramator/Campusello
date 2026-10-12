@@ -362,3 +362,36 @@ class ExchangeRateOut(BaseModel):
     valid_for: Optional[str] = None
     fetched_at: str
 
+
+class PushSubscriptionKeys(BaseModel):
+    p256dh: str
+    auth: str
+
+
+class PushSubscribeRequest(BaseModel):
+    endpoint: str
+    keys: PushSubscriptionKeys
+    notify_daily_limit: bool = True
+    notify_recurring_bills: bool = True
+
+
+class PushSettingsOut(BaseModel):
+    subscribed: bool
+    notify_daily_limit: bool = True
+    notify_recurring_bills: bool = True
+
+
+class PushSettingsUpdate(BaseModel):
+    notify_daily_limit: Optional[bool] = None
+    notify_recurring_bills: Optional[bool] = None
+
+
+class VapidPublicKeyOut(BaseModel):
+    public_key: str
+
+
+class PushTestResponse(BaseModel):
+    status: str
+    count: int
+    detail: Optional[str] = None
+

@@ -258,3 +258,15 @@ export interface ExchangeRateResponse {
   fetched_at: string
 }
 
+export interface PushSettings {
+  subscribed: boolean
+  notify_daily_limit: boolean
+  notify_recurring_bills: boolean
+}
+
+export interface PushTestResult {
+  status: string
+  count: number
+  detail?: string
+}
+

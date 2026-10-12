@@ -17,7 +17,7 @@ from fastapi import Depends, FastAPI, File, HTTPException, Query, Response, Uplo
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, UnidentifiedImageError
-from sqlalchemy import case, func, inspect, or_, select, text, update
+from sqlalchemy import case, delete, func, inspect, or_, select, text, update
 from sqlalchemy.orm import Session, joinedload
 
 from .auth import (
@@ -28,7 +28,17 @@ from .auth import (
     verify_password,
 )
 from .database import Base, SessionLocal, engine, get_db
-from .models import BudgetLimit, Category, RecurringBill, SavingsGoal, Transaction, User, Wallet
+from .models import (
+    BudgetLimit,
+    Category,
+    PushSubscription,
+    RecurringBill,
+    SavingsGoal,
+    Transaction,
+    User,
+    Wallet,
+)
+from .push import get_vapid_public_key, send_web_push
 from .schemas import (
     BudgetCreate,
     BudgetOut,
@@ -61,6 +71,11 @@ from .schemas import (
     WalletUpdate,
     ReportOut,
     ExchangeRateOut,
+    PushSubscribeRequest,
+    PushSettingsOut,
+    PushSettingsUpdate,
+    VapidPublicKeyOut,
+    PushTestResponse,
 )
 from .seed import seed_categories, seed_user_defaults
 
@@ -830,6 +845,11 @@ def create_transaction(
     else:
         user.card_balance += delta
     db.commit()
+    if payload.kind == "expense":
+        try:
+            check_and_send_daily_limit_push(db, user, payload.date)
+        except Exception as e:
+            print(f"Error checking daily limit push: {e}")
     return load_transaction(db, transaction.id, user.id)
 
 
@@ -893,6 +913,11 @@ def update_transaction(
         setattr(transaction, field, value)
     db.commit()
     sync_user_wallets_and_balance(db, user)
+    if payload.kind == "expense":
+        try:
+            check_and_send_daily_limit_push(db, user, payload.date)
+        except Exception as e:
+            print(f"Error checking daily limit push: {e}")
     return load_transaction(db, transaction_id, user.id)
 
 
@@ -1743,3 +1768,271 @@ def export_data(
             headers={"Content-Disposition": 'attachment; filename="rozpocet.csv"'},
         )
     raise HTTPException(status_code=404, detail="Formát exportu musí být csv nebo json.")
+
+
+def check_and_send_daily_limit_push(db: Session, user: User, target_date: date) -> None:
+    today = date.today()
+    if target_date != today:
+        return
+
+    subs = db.scalars(
+        select(PushSubscription).where(
+            PushSubscription.user_id == user.id,
+            PushSubscription.notify_daily_limit.is_(True),
+        )
+    ).all()
+    if not subs:
+        return
+
+    # Filter subscriptions that were not already notified today
+    active_subs = [s for s in subs if s.last_daily_limit_notified != today]
+    if not active_subs:
+        return
+
+    # Calculate safe daily limit
+    balance = user.wallet_balance
+    bills = db.scalars(
+        select(RecurringBill).where(
+            RecurringBill.user_id == user.id, RecurringBill.active.is_(True)
+        )
+    ).all()
+    unpaid = sum(
+        bill.amount
+        for bill in bills
+        if getattr(bill, "kind", "expense") == "expense"
+        and (bill.last_paid is None or (bill.last_paid.year, bill.last_paid.month) != (today.year, today.month))
+    )
+    unpaid_income = sum(
+        bill.amount
+        for bill in bills
+        if getattr(bill, "kind", "expense") == "income"
+        and (bill.last_paid is None or (bill.last_paid.year, bill.last_paid.month) != (today.year, today.month))
+    )
+    remaining_days = max(1, monthrange(today.year, today.month)[1] - today.day + 1)
+    expected_inc = (getattr(user, "expected_income", 0) or 0) + unpaid_income
+    daily_limit = math.floor((balance - unpaid + expected_inc) / remaining_days)
+
+    today_spent = db.scalar(
+        select(func.sum(Transaction.amount)).where(
+            Transaction.user_id == user.id,
+            Transaction.kind == "expense",
+            Transaction.date == today,
+        )
+    ) or 0
+
+    if daily_limit > 0 and today_spent > daily_limit:
+        over = today_spent - daily_limit
+        title = "⚠️ Překročen denní limit"
+        body = f"Dnes jsi utratil {today_spent} Kč z limitu {daily_limit} Kč (+{over} Kč nad limit)."
+
+        expired_ids = []
+        for s in active_subs:
+            success = send_web_push(
+                endpoint=s.endpoint,
+                p256dh=s.p256dh,
+                auth=s.auth,
+                title=title,
+                body=body,
+                url="/",
+                tag="daily-limit-alert",
+            )
+            if success:
+                s.last_daily_limit_notified = today
+            else:
+                expired_ids.append(s.id)
+
+        if expired_ids:
+            db.execute(delete(PushSubscription).where(PushSubscription.id.in_(expired_ids)))
+        db.commit()
+
+
+def check_and_send_recurring_bills_push(db: Session, user: User) -> list[str]:
+    today = date.today()
+    subs = db.scalars(
+        select(PushSubscription).where(
+            PushSubscription.user_id == user.id,
+            PushSubscription.notify_recurring_bills.is_(True),
+        )
+    ).all()
+    if not subs:
+        return []
+
+    bills = db.scalars(
+        select(RecurringBill).where(
+            RecurringBill.user_id == user.id,
+            RecurringBill.active.is_(True),
+            RecurringBill.kind == "expense",
+        )
+    ).all()
+
+    notified = []
+    expired_ids = []
+    for bill in bills:
+        # Check if already paid this month
+        if bill.last_paid and (bill.last_paid.year, bill.last_paid.month) == (today.year, today.month):
+            continue
+
+        days_ahead = bill.due_day - today.day
+        if days_ahead in (1, 2):
+            when_str = "zítra" if days_ahead == 1 else "za 2 dny"
+            title = f"📅 Blíží se platba: {bill.name}"
+            body = f"Platba {bill.amount} Kč ({bill.name}) je splatná {when_str}. Zkontroluj stav financí."
+
+            for s in subs:
+                if s.last_bill_notified_date == today:
+                    continue
+                success = send_web_push(
+                    endpoint=s.endpoint,
+                    p256dh=s.p256dh,
+                    auth=s.auth,
+                    title=title,
+                    body=body,
+                    url="/rozpocty",
+                    tag=f"bill-due-{bill.id}",
+                )
+                if success:
+                    s.last_bill_notified_date = today
+                    notified.append(f"{bill.name} ({when_str})")
+                else:
+                    expired_ids.append(s.id)
+
+    if expired_ids:
+        db.execute(delete(PushSubscription).where(PushSubscription.id.in_(expired_ids)))
+    db.commit()
+    return notified
+
+
+@app.get("/api/notifications/vapid-public-key", response_model=VapidPublicKeyOut)
+def get_vapid_key():
+    return VapidPublicKeyOut(public_key=get_vapid_public_key())
+
+
+@app.get("/api/notifications/settings", response_model=PushSettingsOut)
+def get_push_settings(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    subs = db.scalars(select(PushSubscription).where(PushSubscription.user_id == user.id)).all()
+    if not subs:
+        return PushSettingsOut(subscribed=False, notify_daily_limit=True, notify_recurring_bills=True)
+    first = subs[0]
+    return PushSettingsOut(
+        subscribed=True,
+        notify_daily_limit=first.notify_daily_limit,
+        notify_recurring_bills=first.notify_recurring_bills,
+    )
+
+
+@app.put("/api/notifications/settings", response_model=PushSettingsOut)
+def update_push_settings(
+    payload: PushSettingsUpdate,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    subs = db.scalars(select(PushSubscription).where(PushSubscription.user_id == user.id)).all()
+    for s in subs:
+        if payload.notify_daily_limit is not None:
+            s.notify_daily_limit = payload.notify_daily_limit
+        if payload.notify_recurring_bills is not None:
+            s.notify_recurring_bills = payload.notify_recurring_bills
+    db.commit()
+    return get_push_settings(db, user)
+
+
+@app.post("/api/notifications/subscribe", response_model=PushSettingsOut)
+def subscribe_push(
+    payload: PushSubscribeRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    existing = db.scalar(
+        select(PushSubscription).where(PushSubscription.endpoint == payload.endpoint)
+    )
+    if existing:
+        existing.user_id = user.id
+        existing.p256dh = payload.keys.p256dh
+        existing.auth = payload.keys.auth
+        existing.notify_daily_limit = payload.notify_daily_limit
+        existing.notify_recurring_bills = payload.notify_recurring_bills
+    else:
+        new_sub = PushSubscription(
+            user_id=user.id,
+            endpoint=payload.endpoint,
+            p256dh=payload.keys.p256dh,
+            auth=payload.keys.auth,
+            notify_daily_limit=payload.notify_daily_limit,
+            notify_recurring_bills=payload.notify_recurring_bills,
+        )
+        db.add(new_sub)
+    db.commit()
+    return get_push_settings(db, user)
+
+
+@app.post("/api/notifications/unsubscribe")
+def unsubscribe_push(
+    payload: dict,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    endpoint = payload.get("endpoint")
+    if endpoint:
+        db.execute(
+            delete(PushSubscription).where(
+                PushSubscription.user_id == user.id, PushSubscription.endpoint == endpoint
+            )
+        )
+        db.commit()
+    return {"status": "unsubscribed"}
+
+
+@app.post("/api/notifications/test", response_model=PushTestResponse)
+def test_push_notification(
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    subs = db.scalars(select(PushSubscription).where(PushSubscription.user_id == user.id)).all()
+    if not subs:
+        raise HTTPException(
+            status_code=400,
+            detail="Nemáš aktivní žádné odběry notifikací v tomto prohlížeči. Povol notifikace v nastavení.",
+        )
+
+    sent = 0
+    expired_ids = []
+    for s in subs:
+        success = send_web_push(
+            endpoint=s.endpoint,
+            p256dh=s.p256dh,
+            auth=s.auth,
+            title="CampusLedger · Test oznámení",
+            body="🔔 Notifikace fungují skvěle! Budeš dostávat upozornění na limit a blížící se platby.",
+            url="/",
+            tag="test-notification",
+        )
+        if success:
+            sent += 1
+        else:
+            expired_ids.append(s.id)
+
+    if expired_ids:
+        db.execute(delete(PushSubscription).where(PushSubscription.id.in_(expired_ids)))
+        db.commit()
+
+    if sent == 0:
+        return PushTestResponse(
+            status="error",
+            count=0,
+            detail="Nepodařilo se doručit zprávu na zaregistrovaná zařízení. Zkus notifikace znovu povolit.",
+        )
+
+    return PushTestResponse(
+        status="ok",
+        count=sent,
+        detail=f"Testovací notifikace byla úspěšně odeslána na {sent} zařízení.",
+    )
+
+
+@app.post("/api/notifications/check-recurring")
+def check_recurring_bills_endpoint(
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    notified = check_and_send_recurring_bills_push(db, user)
+    return {"notified": notified, "count": len(notified)}

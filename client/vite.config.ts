@@ -12,6 +12,7 @@ export default defineConfig({
         'icons/campusledger-180.png',
         'icons/campusledger-192.png',
         'icons/campusledger-512.png',
+        'push-sw.js',
       ],
       manifest: {
         name: 'CampusLedger',
@@ -44,6 +45,7 @@ export default defineConfig({
       },
       workbox: {
         navigateFallbackDenylist: [/^\/api\//, /^\/uploads\//],
+        importScripts: ['/push-sw.js'],
       },
     }),
   ],
