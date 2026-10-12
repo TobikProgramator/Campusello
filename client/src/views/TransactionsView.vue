@@ -53,7 +53,7 @@ async function remove(id: number) {
     <div class="flex flex-wrap items-end justify-between gap-3"><div><p class="text-sm text-zinc-500">Všechny příjmy a výdaje na jednom místě.</p></div><span class="text-xs text-zinc-400">{{ store.transactions.length }} záznamů</span></div>
     <section class="rounded-2xl border border-zinc-200 bg-white p-4 shadow-soft dark:border-zinc-800 dark:bg-zinc-900">
       <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(220px,1.5fr)_repeat(3,minmax(140px,1fr))]">
-        <label class="relative"><Search :size="16" class="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" /><input v-model="search" class="field pl-9" placeholder="Hledat…" /></label>
+        <label class="relative"><Search :size="16" class="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" /><input v-model="search" class="field pl-9"/></label>
         <select v-model="kind" class="field"><option value="">Všechny typy</option><option value="income">Příjem</option><option value="expense">Výdaj</option></select>
         <select v-model="categoryId" class="field"><option value="">Všechny kategorie</option><option v-for="category in store.categories" :key="category.id" :value="category.id">{{ category.name }}</option></select>
         <select v-model="payment" class="field"><option value="">Všechny platby</option><option>Karta</option><option>Hotovost</option><option>Revolut</option></select>
