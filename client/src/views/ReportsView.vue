@@ -330,49 +330,68 @@ function formatTxDate(dateStr: string) {
         </div>
       </div>
 
-      <div v-if="report?.daily_series?.length" class="mt-5">
+      <div v-if="report?.daily_series?.length" class="mt-4">
+        <!-- Hover / Tap Tooltip Badge (positioned outside overflow-x container so it is never clipped) -->
+        <div class="mb-3 flex min-h-[32px] items-center justify-center">
+          <div
+            v-if="hoveredDaily"
+            class="inline-flex flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-lg bg-zinc-900 px-3 py-1.5 text-xs text-white shadow-md transition-all dark:bg-zinc-100 dark:text-zinc-900"
+          >
+            <span class="font-bold">{{ hoveredDaily.label }} ({{ hoveredDaily.date }}):</span>
+            <span class="font-semibold text-emerald-400 dark:text-emerald-600">+{{ preferences.displayMoney(hoveredDaily.income) }}</span>
+            <span class="font-semibold text-rose-400 dark:text-rose-600">-{{ preferences.displayMoney(hoveredDaily.expense) }}</span>
+          </div>
+          <div v-else class="text-[11px] text-zinc-400">
+            Přejeď myší nebo klepni na den pro detail
+          </div>
+        </div>
+
         <!-- Horizontal scroller for phones with many days -->
         <div class="overflow-x-auto pb-2 -mx-2 px-2 sm:mx-0 sm:px-0">
           <div
             class="relative flex h-48 items-end justify-between gap-1 sm:h-52 sm:gap-2"
             :style="{ minWidth: report.daily_series.length > 12 ? `${report.daily_series.length * 20}px` : '100%' }"
           >
-            <!-- Hover / Tap Tooltip -->
-            <div
-              v-if="hoveredDaily"
-              class="pointer-events-none absolute -top-3 left-1/2 -translate-x-1/2 z-10 rounded-lg bg-zinc-900 px-3 py-1.5 text-xs text-white shadow-lg dark:bg-zinc-100 dark:text-zinc-900 whitespace-nowrap"
-            >
-              <span class="font-bold">{{ hoveredDaily.label }} ({{ hoveredDaily.date }}):</span>
-              <span class="ml-2 text-emerald-400 dark:text-emerald-600">+{{ preferences.displayMoney(hoveredDaily.income) }}</span>
-              <span class="ml-2 text-rose-400 dark:text-rose-600">-{{ preferences.displayMoney(hoveredDaily.expense) }}</span>
-            </div>
-
             <div
               v-for="d in report.daily_series"
               :key="d.date"
-              class="group relative flex h-full flex-1 cursor-pointer flex-col items-center justify-end"
+              class="group relative flex h-full flex-1 cursor-pointer flex-col items-center justify-end rounded-md transition-colors"
+              :class="hoveredDaily?.date === d.date ? 'bg-zinc-100/70 dark:bg-zinc-800/50' : ''"
               @mouseenter="hoveredDaily = d"
               @mouseleave="hoveredDaily = null"
               @click="hoveredDaily = hoveredDaily?.date === d.date ? null : d"
             >
               <!-- Columns: Income & Expense side-by-side -->
-              <div class="flex w-full items-end justify-center gap-0.5 sm:gap-1" style="height: 85%;">
+              <div class="flex w-full items-end justify-center gap-0.5 px-0.5 sm:gap-1" style="height: 85%;">
                 <!-- Income bar -->
                 <div
                   class="w-1/2 max-w-3 sm:max-w-4 rounded-t-sm bg-emerald-500 transition-all group-hover:brightness-110 sm:rounded-t"
                   :style="{ height: `${Math.max(4, Math.round((d.income / maxDailyVal) * 100))}%` }"
-                  :class="d.income === 0 ? 'opacity-10' : 'opacity-90'"
+                  :class="[
+                    d.income === 0 ? 'opacity-10' : 'opacity-90',
+                    hoveredDaily?.date === d.date ? 'brightness-110' : ''
+                  ]"
                 ></div>
                 <!-- Expense bar -->
                 <div
                   class="w-1/2 max-w-3 sm:max-w-4 rounded-t-sm bg-rose-500 transition-all group-hover:brightness-110 sm:rounded-t"
                   :style="{ height: `${Math.max(4, Math.round((d.expense / maxDailyVal) * 100))}%` }"
-                  :class="d.expense === 0 ? 'opacity-10' : 'opacity-90'"
+                  :class="[
+                    d.expense === 0 ? 'opacity-10' : 'opacity-90',
+                    hoveredDaily?.date === d.date ? 'brightness-110' : ''
+                  ]"
                 ></div>
               </div>
 
               <!-- Label along bottom -->
-              <span class="mt-2 text-[9px] sm:text-[10px] text-zinc-400 transition group-hover:text-zinc-900 dark:group-hover:text-white">
+              <span
+                class="mt-2 text-[9px] sm:text-[10px] transition"
+                :class="
+                  hoveredDaily?.date === d.date
+                    ? 'font-bold text-zinc-900 dark:text-white'
+                    : 'text-zinc-400 group-hover:text-zinc-900 dark:group-hover:text-white'
+                "
+              >
                 {{ d.label }}
               </span>
             </div>
