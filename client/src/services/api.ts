@@ -209,8 +209,8 @@ export const budgetApi = {
   async unsubscribePush(endpoint: string) {
     return (await api.post('/notifications/unsubscribe', { endpoint })).data
   },
-  async testPushNotification() {
-    return (await api.post<PushTestResult>('/notifications/test')).data
+  async testPushNotification(type: 'general' | 'limit' | 'bill' = 'general') {
+    return (await api.post<PushTestResult>(`/notifications/test?type=${type}`)).data
   },
   async checkRecurringBillsPush() {
     return (await api.post<{ notified: string[]; count: number }>('/notifications/check-recurring')).data

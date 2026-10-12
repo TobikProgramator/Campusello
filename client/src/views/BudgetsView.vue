@@ -93,6 +93,7 @@ async function load() {
     budgets.value = fetchedBudgets
     bills.value = fetchedBills
     categories.value = fetchedCategories
+    void budgetApi.checkRecurringBillsPush().catch(() => {})
   } catch {
     error.value = 'Data se nepodařilo načíst. Zkontroluj připojení k serveru.'
   }

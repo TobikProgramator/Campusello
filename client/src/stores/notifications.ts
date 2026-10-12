@@ -236,7 +236,7 @@ export const useNotificationsStore = defineStore('notifications', () => {
     }
   }
 
-  async function testNotification(): Promise<boolean> {
+  async function testNotification(type: 'general' | 'limit' | 'bill' = 'general'): Promise<boolean> {
     isTesting.value = true
     errorMessage.value = ''
     statusMessage.value = ''
@@ -256,9 +256,15 @@ export const useNotificationsStore = defineStore('notifications', () => {
         }
       }
 
-      const res = await budgetApi.testPushNotification()
+      const res = await budgetApi.testPushNotification(type)
       if (res.status === 'ok') {
-        statusMessage.value = 'Testovací notifikace byla úspěšně odeslána! Měla by se za okamžik zobrazit.'
+        const typeLabel =
+          type === 'limit'
+            ? 'Test překročení limitu byl odeslán!'
+            : type === 'bill'
+            ? 'Test blížící se platby byl odeslán!'
+            : 'Testovací notifikace byla úspěšně odeslána!'
+        statusMessage.value = `${typeLabel} Měla by se za okamžik zobrazit na tvém zařízení.`
         return true
       }
       errorMessage.value = res.detail || 'Testovací zprávu se nepodařilo doručit.'

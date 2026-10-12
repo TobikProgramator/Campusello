@@ -312,21 +312,43 @@ async function downloadExport(format: 'csv' | 'json') {
             </button>
           </div>
 
-          <!-- Spodní lišta s testovacím tlačítkem -->
-          <div class="flex flex-wrap items-center justify-between gap-3 pt-2">
-            <span class="text-[11px] text-zinc-400">
-              Ověř funkčnost notifikací v systému:
+          <!-- Spodní lišta s testovacími tlačítky -->
+          <div class="space-y-2 pt-2">
+            <span class="block text-[11px] text-zinc-400">
+              Ověř funkčnost jednotlivých oznámení v systému:
             </span>
-            <button
-              type="button"
-              class="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 shadow-xs transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-600 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-blue-900 dark:hover:bg-blue-950/40 dark:hover:text-blue-300"
-              :disabled="notifications.isTesting"
-              @click="notifications.testNotification()"
-            >
-              <RefreshCw v-if="notifications.isTesting" :size="13" class="animate-spin" />
-              <Send v-else :size="13" />
-              <span>{{ notifications.isTesting ? 'Odesílám test...' : 'Vyzkoušet testovací oznámení' }}</span>
-            </button>
+            <div class="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                class="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 shadow-xs transition hover:border-amber-200 hover:bg-amber-50 hover:text-amber-800 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-amber-900 dark:hover:bg-amber-950/40 dark:hover:text-amber-300"
+                :disabled="notifications.isTesting"
+                @click="notifications.testNotification('limit')"
+              >
+                <AlertTriangle :size="13" class="text-amber-500" />
+                <span>Test překročení limitu</span>
+              </button>
+
+              <button
+                type="button"
+                class="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 shadow-xs transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-600 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-blue-900 dark:hover:bg-blue-950/40 dark:hover:text-blue-300"
+                :disabled="notifications.isTesting"
+                @click="notifications.testNotification('bill')"
+              >
+                <CalendarClock :size="13" class="text-blue-500" />
+                <span>Test blížící se platby</span>
+              </button>
+
+              <button
+                type="button"
+                class="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 shadow-xs transition hover:border-zinc-300 hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                :disabled="notifications.isTesting"
+                @click="notifications.testNotification('general')"
+              >
+                <RefreshCw v-if="notifications.isTesting" :size="13" class="animate-spin" />
+                <Send v-else :size="13" />
+                <span>Obecný test</span>
+              </button>
+            </div>
           </div>
         </div>
 
