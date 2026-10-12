@@ -14,28 +14,53 @@ from sqlalchemy.orm import Session
 KEYS_FILE = Path(__file__).resolve().parent.parent / "vapid_keys.json"
 VAPID_CLAIM_EMAIL = os.environ.get("VAPID_CLAIM_EMAIL", "mailto:podpora@campusledger.cz")
 
+_cached_pub_b64: Optional[str] = None
+_cached_vapid: Optional[Vapid] = None
 
-def get_or_create_vapid_keys() -> tuple[str, str]:
-    """Returns (public_key_b64, private_key_pem)."""
+
+def get_vapid_instance() -> tuple[str, Vapid]:
+    """Returns (public_key_b64, vapid_object)."""
+    global _cached_pub_b64, _cached_vapid
+    if _cached_pub_b64 and _cached_vapid:
+        return _cached_pub_b64, _cached_vapid
+
     env_pub = os.environ.get("VAPID_PUBLIC_KEY")
     env_priv = os.environ.get("VAPID_PRIVATE_KEY")
     if env_pub and env_priv:
-        return env_pub.strip(), env_priv.strip()
+        env_pub = env_pub.strip()
+        env_priv = env_priv.strip()
+        try:
+            if "-----BEGIN" in env_priv:
+                v = Vapid.from_pem(env_priv.encode("utf-8"))
+            else:
+                v = Vapid.from_string(private_key=env_priv)
+            _cached_pub_b64 = env_pub
+            _cached_vapid = v
+            return _cached_pub_b64, _cached_vapid
+        except Exception as e:
+            print(f"Warning: could not parse VAPID keys from environment: {e}")
 
     if KEYS_FILE.exists():
         try:
             with open(KEYS_FILE, "r", encoding="utf-8") as f:
                 data = json.load(f)
                 if data.get("public_key") and data.get("private_key"):
-                    return data["public_key"], data["private_key"]
-        except Exception:
-            pass
+                    priv_str = data["private_key"]
+                    if "-----BEGIN" in priv_str:
+                        v = Vapid.from_pem(priv_str.encode("utf-8"))
+                    else:
+                        v = Vapid.from_string(private_key=priv_str)
+                    _cached_pub_b64 = data["public_key"]
+                    _cached_vapid = v
+                    return _cached_pub_b64, _cached_vapid
+        except Exception as e:
+            print(f"Warning: could not load VAPID keys from {KEYS_FILE}: {e}")
 
-    vapid = Vapid()
-    vapid.generate_keys()
-    raw_pub = vapid.public_key.public_bytes(Encoding.X962, PublicFormat.UncompressedPoint)
+    v = Vapid()
+    v.generate_keys()
+    raw_pub = v.public_key.public_bytes(Encoding.X962, PublicFormat.UncompressedPoint)
     pub_b64 = base64.urlsafe_b64encode(raw_pub).decode("utf-8").rstrip("=")
-    priv_pem = vapid.private_pem().decode("utf-8")
+    priv_pem = v.private_pem().decode("utf-8")
 
     try:
         with open(KEYS_FILE, "w", encoding="utf-8") as f:
@@ -43,11 +68,13 @@ def get_or_create_vapid_keys() -> tuple[str, str]:
     except Exception as e:
         print(f"Warning: could not write VAPID keys file: {e}")
 
-    return pub_b64, priv_pem
+    _cached_pub_b64 = pub_b64
+    _cached_vapid = v
+    return _cached_pub_b64, _cached_vapid
 
 
 def get_vapid_public_key() -> str:
-    pub_b64, _ = get_or_create_vapid_keys()
+    pub_b64, _ = get_vapid_instance()
     return pub_b64
 
 
@@ -60,7 +87,7 @@ def send_web_push(
     url: str = "/",
     tag: Optional[str] = None,
 ) -> bool:
-    _, priv_pem = get_or_create_vapid_keys()
+    _, vapid_obj = get_vapid_instance()
     payload = json.dumps({
         "title": title,
         "body": body,
@@ -82,14 +109,13 @@ def send_web_push(
         pywebpush.webpush(
             subscription_info=sub_info,
             data=payload,
-            vapid_private_key=priv_pem,
+            vapid_private_key=vapid_obj,
             vapid_claims={"sub": VAPID_CLAIM_EMAIL},
             ttl=86400,
         )
         return True
     except pywebpush.WebPushException as ex:
         print(f"Web push error: {ex}")
-        # If subscription has expired or is unsubscribed (404/410)
         if ex.response is not None and ex.response.status_code in (404, 410):
             return False
         return False
