@@ -66,18 +66,18 @@ async function downloadExport(format: 'csv' | 'json') {
             <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-400">↔</span>
             <div class="min-w-0">
               <div class="flex items-center gap-2">
-                <h2 class="text-[13px] font-semibold">Kurzovní lístek EUR / CZK</h2>
+                <h2 class="text-[13px] font-semibold text-zinc-900 dark:text-zinc-100">Kurzovní lístek EUR / CZK</h2>
                 <span class="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400">
                   {{ preferences.euroRateSource }}
                 </span>
               </div>
-              <p class="mt-0.5 text-xs text-zinc-400">Oficiální denní kurz České národní banky pro přesný přepočet.</p>
+              <p class="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">Oficiální denní kurz České národní banky pro přesný přepočet.</p>
             </div>
           </div>
 
           <button
             type="button"
-            class="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 px-3.5 py-2 text-xs font-medium transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-600 disabled:opacity-50 dark:border-zinc-700 dark:hover:border-blue-900 dark:hover:bg-blue-950/40 dark:hover:text-blue-300"
+            class="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3.5 py-2 text-xs font-medium text-zinc-700 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-600 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:border-blue-900 dark:hover:bg-blue-950/40 dark:hover:text-blue-300"
             :disabled="preferences.isFetchingEuroRate"
             @click="preferences.fetchEuroRate(true)"
           >
@@ -87,27 +87,27 @@ async function downloadExport(format: 'csv' | 'json') {
         </div>
 
         <!-- Detailní karta kurzu -->
-        <div class="rounded-xl border border-zinc-100 bg-zinc-50/70 p-4 dark:border-zinc-800 dark:bg-zinc-850/50">
+        <div class="rounded-xl border border-zinc-200/80 bg-zinc-50/90 p-4 dark:border-zinc-800 dark:bg-zinc-800/50">
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <p class="text-[11px] text-zinc-400 uppercase tracking-wider font-medium">Oficiální kurz</p>
+              <p class="text-[11px] uppercase tracking-wider font-semibold text-zinc-400 dark:text-zinc-400">Oficiální kurz</p>
               <p class="mt-0.5 text-lg font-bold text-zinc-900 dark:text-white">
                 1 EUR = {{ preferences.euroRate.toFixed(3) }} Kč
               </p>
             </div>
-            <div class="text-right text-[11px] text-zinc-400 space-y-0.5">
+            <div class="text-right text-[11px] text-zinc-500 dark:text-zinc-400 space-y-0.5">
               <p v-if="preferences.euroRateValidFor">
-                Platnost kurzu: <span class="font-medium text-zinc-700 dark:text-zinc-200">{{ preferences.euroRateValidFor }}</span>
+                Platnost kurzu: <span class="font-medium text-zinc-800 dark:text-zinc-200">{{ preferences.euroRateValidFor }}</span>
               </p>
               <p>
-                Poslední stažení: <span class="font-medium text-zinc-700 dark:text-zinc-200">{{ formatLastUpdated(preferences.euroRateFetchedAt) }}</span>
+                Poslední stažení: <span class="font-medium text-zinc-800 dark:text-zinc-200">{{ formatLastUpdated(preferences.euroRateFetchedAt) }}</span>
               </p>
             </div>
           </div>
 
           <!-- Manuální úprava kurzu (volitelná) -->
-          <div class="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200/60 pt-3 dark:border-zinc-800">
-            <label class="flex items-center gap-2 text-xs text-zinc-500">
+          <div class="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200/70 pt-3 dark:border-zinc-700/60">
+            <label class="flex items-center gap-2 text-xs font-medium text-zinc-700 dark:text-zinc-300">
               <span>Vlastní kurz:</span>
               <input
                 v-model.number="preferences.euroRate"
@@ -115,20 +115,20 @@ async function downloadExport(format: 'csv' | 'json') {
                 type="number"
                 min="1"
                 step="0.001"
-                class="w-24 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-xs outline-none focus:border-blue-500 dark:border-zinc-700 dark:bg-zinc-950"
+                class="w-24 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-xs text-zinc-900 outline-none focus:border-blue-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
               />
-              <span>Kč / €</span>
+              <span class="text-zinc-500 dark:text-zinc-400">Kč / €</span>
             </label>
             <button
               type="button"
-              class="text-xs font-medium text-blue-600 hover:underline dark:text-blue-400"
+              class="text-xs font-medium text-blue-600 transition hover:underline dark:text-blue-400"
               @click="preferences.fetchEuroRate(true)"
             >
               Použít oficiální kurz ČNB
             </button>
           </div>
 
-          <p v-if="preferences.euroRateError" class="mt-2 text-xs text-rose-600">
+          <p v-if="preferences.euroRateError" class="mt-2 text-xs text-rose-600 dark:text-rose-400">
             {{ preferences.euroRateError }}
           </p>
         </div>
