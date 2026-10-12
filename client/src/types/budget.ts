@@ -250,3 +250,11 @@ export interface ReportData {
   weekly_expenses: WeeklyReportItem[]
 }
 
+export interface ExchangeRateResponse {
+  rate: number
+  currency: string
+  source: string
+  valid_for?: string | null
+  fetched_at: string
+}
+

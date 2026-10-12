@@ -354,3 +354,11 @@ class ReportOut(BaseModel):
     top_expenses: list[TopExpenseItem] = []
     weekly_expenses: list[WeeklyReportItem] = []
 
+
+class ExchangeRateOut(BaseModel):
+    rate: float
+    currency: str = "EUR"
+    source: str = "ČNB"
+    valid_for: Optional[str] = None
+    fetched_at: str
+

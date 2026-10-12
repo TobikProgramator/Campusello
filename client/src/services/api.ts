@@ -22,6 +22,7 @@ import type {
   WalletBalances,
   ReportData,
   StatsPeriod,
+  ExchangeRateResponse,
 } from '../types/budget'
 
 const api = axios.create({
@@ -180,5 +181,10 @@ export const budgetApi = {
     link.download = `rozpocet.${format}`
     link.click()
     URL.revokeObjectURL(url)
+  },
+  async getExchangeRate(currency = 'EUR', force = false) {
+    return (await api.get<ExchangeRateResponse>(`/exchange-rates/${currency.toLowerCase()}`, {
+      params: force ? { force: true } : undefined,
+    })).data
   },
 }

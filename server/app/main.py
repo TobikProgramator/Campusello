@@ -60,6 +60,7 @@ from .schemas import (
     WalletOut,
     WalletUpdate,
     ReportOut,
+    ExchangeRateOut,
 )
 from .seed import seed_categories, seed_user_defaults
 
@@ -261,6 +262,97 @@ def load_transaction(db: Session, transaction_id: int, user_id: int) -> Transact
 @app.get("/api/health")
 def health():
     return {"status": "ok"}
+
+
+_cnb_rate_cache: dict = {
+    "rate": 24.365,
+    "currency": "EUR",
+    "source": "ČNB",
+    "valid_for": None,
+    "fetched_timestamp": 0.0,
+    "fetched_at": "",
+}
+
+
+def fetch_cnb_eur_rate(force: bool = False) -> dict:
+    global _cnb_rate_cache
+    import time
+    from datetime import datetime, timezone
+    import requests
+
+    now = time.time()
+    # Cache for 1 hour unless force refresh is requested
+    if not force and _cnb_rate_cache["fetched_timestamp"] and (now - _cnb_rate_cache["fetched_timestamp"] < 3600):
+        return _cnb_rate_cache
+
+    # 1. Primary: ČNB REST API
+    try:
+        resp = requests.get(
+            "https://api.cnb.cz/cnbapi/exrates/daily?currency=EUR",
+            headers={"User-Agent": "CampusLedger/1.0"},
+            timeout=4,
+        )
+        if resp.status_code == 200:
+            data = resp.json()
+            for r in data.get("rates", []):
+                if r.get("currencyCode") == "EUR":
+                    _cnb_rate_cache = {
+                        "rate": float(r.get("rate")),
+                        "currency": "EUR",
+                        "source": "ČNB",
+                        "valid_for": str(r.get("validFor")),
+                        "fetched_timestamp": now,
+                        "fetched_at": datetime.now(timezone.utc).isoformat(),
+                    }
+                    return _cnb_rate_cache
+    except Exception:
+        pass
+
+    # 2. Fallback: ČNB daily text table
+    try:
+        txt_resp = requests.get(
+            "https://www.cnb.cz/cs/financni-trhy/devizovy-trh/kurzy-devizoveho-trhu/kurzy-devizoveho-trhu/denni_kurz.txt",
+            headers={"User-Agent": "CampusLedger/1.0"},
+            timeout=4,
+        )
+        if txt_resp.status_code == 200:
+            lines = txt_resp.text.strip().splitlines()
+            valid_date = lines[0].split()[0] if lines else None
+            for line in lines[2:]:
+                parts = line.split("|")
+                if len(parts) >= 5 and parts[3].strip() == "EUR":
+                    _cnb_rate_cache = {
+                        "rate": float(parts[4].replace(",", ".").strip()),
+                        "currency": "EUR",
+                        "source": "ČNB",
+                        "valid_for": valid_date,
+                        "fetched_timestamp": now,
+                        "fetched_at": datetime.now(timezone.utc).isoformat(),
+                    }
+                    return _cnb_rate_cache
+    except Exception:
+        pass
+
+    # 3. If previous successful fetch exists, keep it
+    if _cnb_rate_cache.get("fetched_timestamp"):
+        return _cnb_rate_cache
+
+    from datetime import datetime, timezone
+    _cnb_rate_cache["fetched_at"] = datetime.now(timezone.utc).isoformat()
+    return _cnb_rate_cache
+
+
+@app.get("/api/exchange-rates/eur", response_model=ExchangeRateOut)
+def get_exchange_rate_eur(force: bool = Query(False, description="Vynutit aktualizaci z ČNB")):
+    from datetime import datetime, timezone
+    rate_info = fetch_cnb_eur_rate(force=force)
+    return ExchangeRateOut(
+        rate=rate_info["rate"],
+        currency=rate_info["currency"],
+        source=rate_info["source"],
+        valid_for=rate_info.get("valid_for"),
+        fetched_at=rate_info.get("fetched_at") or datetime.now(timezone.utc).isoformat(),
+    )
 
 
 def migrate_legacy_data(db: Session, user: User) -> bool:
