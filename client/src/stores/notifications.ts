@@ -13,6 +13,53 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array {
   return outputArray
 }
 
+function arrayBufferToBase64Url(buffer: ArrayBuffer | null): string {
+  if (!buffer) return ''
+  const bytes = new Uint8Array(buffer)
+  let binary = ''
+  for (let i = 0; i < bytes.byteLength; i++) {
+    binary += String.fromCharCode(bytes[i])
+  }
+  return window.btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+function getSubscriptionPayload(sub: PushSubscription) {
+  const json = typeof sub.toJSON === 'function' ? sub.toJSON() : {}
+  let p256dh = json.keys?.p256dh || ''
+  let auth = json.keys?.auth || ''
+
+  // Fallback for Safari iOS where sub.toJSON().keys may be missing
+  if (!p256dh && typeof sub.getKey === 'function') {
+    try {
+      const keyBuffer = sub.getKey('p256dh')
+      if (keyBuffer) {
+        p256dh = arrayBufferToBase64Url(keyBuffer)
+      }
+    } catch (e) {
+      console.warn('Could not extract p256dh via getKey:', e)
+    }
+  }
+
+  if (!auth && typeof sub.getKey === 'function') {
+    try {
+      const authBuffer = sub.getKey('auth')
+      if (authBuffer) {
+        auth = arrayBufferToBase64Url(authBuffer)
+      }
+    } catch (e) {
+      console.warn('Could not extract auth via getKey:', e)
+    }
+  }
+
+  const endpoint = sub.endpoint || json.endpoint || ''
+
+  return {
+    endpoint,
+    p256dh,
+    auth,
+  }
+}
+
 export const useNotificationsStore = defineStore('notifications', () => {
   const isSupported = ref(false)
   const permission = ref<NotificationPermission>('default')
@@ -38,6 +85,24 @@ export const useNotificationsStore = defineStore('notifications', () => {
     }
   }
 
+  async function syncSubscription(sub: PushSubscription) {
+    const { endpoint, p256dh, auth } = getSubscriptionPayload(sub)
+    if (!endpoint || !p256dh || !auth) {
+      throw new Error(
+        'Prohlížeč neposkytl potřebné šifrovací klíče pro doručení notifikací.'
+      )
+    }
+    await budgetApi.subscribePush({
+      endpoint,
+      keys: {
+        p256dh,
+        auth,
+      },
+      notify_daily_limit: notifyDailyLimit.value,
+      notify_recurring_bills: notifyRecurringBills.value,
+    })
+  }
+
   async function init() {
     await checkSupport()
     if (!isSupported.value) return
@@ -45,34 +110,31 @@ export const useNotificationsStore = defineStore('notifications', () => {
     try {
       const reg = await navigator.serviceWorker.ready
       const sub = await reg.pushManager.getSubscription()
-      isSubscribed.value = !!sub
 
       // Fetch user settings from server
       const settings = await budgetApi.getNotificationSettings()
       notifyDailyLimit.value = settings.notify_daily_limit
       notifyRecurringBills.value = settings.notify_recurring_bills
 
-      // If browser has subscription but server doesn't, sync it
-      if (sub && !settings.subscribed) {
-        await syncSubscription(sub)
+      if (sub) {
+        // If server doesn't have subscription yet, sync it
+        if (!settings.subscribed) {
+          try {
+            await syncSubscription(sub)
+            isSubscribed.value = true
+          } catch (syncErr) {
+            console.warn('Sync existing subscription failed:', syncErr)
+            isSubscribed.value = false
+          }
+        } else {
+          isSubscribed.value = true
+        }
+      } else {
+        isSubscribed.value = false
       }
     } catch {
       // User might not be logged in yet or service worker still loading
     }
-  }
-
-  async function syncSubscription(sub: PushSubscription) {
-    const json = sub.toJSON()
-    if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) return
-    await budgetApi.subscribePush({
-      endpoint: json.endpoint,
-      keys: {
-        p256dh: json.keys.p256dh,
-        auth: json.keys.auth,
-      },
-      notify_daily_limit: notifyDailyLimit.value,
-      notify_recurring_bills: notifyRecurringBills.value,
-    })
   }
 
   async function enableNotifications(): Promise<boolean> {
@@ -115,8 +177,11 @@ export const useNotificationsStore = defineStore('notifications', () => {
       return true
     } catch (err: any) {
       console.error('Chyba při přihlašování k notifikacím:', err)
+      isSubscribed.value = false
       errorMessage.value =
-        err?.message || 'Nepodařilo se aktivovat push notifikace na tomto zařízení.'
+        err?.response?.data?.detail ||
+        err?.message ||
+        'Nepodařilo se aktivovat push notifikace na tomto zařízení.'
       return false
     } finally {
       isLoading.value = false
@@ -177,6 +242,20 @@ export const useNotificationsStore = defineStore('notifications', () => {
     statusMessage.value = ''
 
     try {
+      // Auto-resync browser subscription to server if available
+      if ('serviceWorker' in navigator) {
+        try {
+          const reg = await navigator.serviceWorker.ready
+          const sub = await reg.pushManager.getSubscription()
+          if (sub) {
+            await syncSubscription(sub)
+            isSubscribed.value = true
+          }
+        } catch (resyncErr) {
+          console.warn('Auto-resync before test failed:', resyncErr)
+        }
+      }
+
       const res = await budgetApi.testPushNotification()
       if (res.status === 'ok') {
         statusMessage.value = 'Testovací notifikace byla úspěšně odeslána! Měla by se za okamžik zobrazit.'
