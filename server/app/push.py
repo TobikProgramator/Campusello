@@ -12,7 +12,7 @@ import pywebpush
 from sqlalchemy.orm import Session
 
 KEYS_FILE = Path(__file__).resolve().parent.parent / "vapid_keys.json"
-VAPID_CLAIM_EMAIL = os.environ.get("VAPID_CLAIM_EMAIL", "mailto:podpora@campusledger.cz")
+VAPID_CLAIM_EMAIL = os.environ.get("VAPID_CLAIM_EMAIL", "mailto:podpora@campusello.cz")
 
 _cached_pub_b64: Optional[str] = None
 _cached_vapid: Optional[Vapid] = None
@@ -98,9 +98,9 @@ def send_web_push(
         "title": title,
         "body": body,
         "url": url,
-        "tag": tag or "campusledger",
-        "icon": "/icons/campusledger-192.png",
-        "badge": "/icons/campusledger-192.png",
+        "tag": tag or "campusello",
+        "icon": "/icons/campusello-192.png",
+        "badge": "/icons/campusello-192.png",
     })
 
     sub_info = {

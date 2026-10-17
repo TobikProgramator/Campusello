@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: campusledger-api
+    name: campusello-api
     runtime: python
     rootDir: server
     buildCommand: pip install -r requirements.txt
@@ -17,15 +17,15 @@ services:
       - key: CORS_ORIGINS
         fromService:
           type: web
-          name: campusledger
+          name: campusello
           property: host
     disk:
-      name: campusledger-data
+      name: campusello-data
       mountPath: /var/data
       sizeGB: 1
 
   - type: web
-    name: campusledger
+    name: campusello
     runtime: static
     rootDir: client
     buildCommand: npm ci && npm run build
@@ -34,7 +34,7 @@ services:
       - key: VITE_API_HOST
         fromService:
           type: web
-          name: campusledger-api
+          name: campusello-api
           property: host
     routes:
       - type: rewrite

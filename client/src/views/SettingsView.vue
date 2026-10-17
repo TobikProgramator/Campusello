@@ -228,7 +228,7 @@ async function downloadExport(format: 'csv' | 'json') {
         >
           <Smartphone :size="17" class="mt-0.5 shrink-0 text-amber-600 dark:text-amber-400" />
           <p>
-            Tento prohlížeč nepodporuje standard Web Push notifikací. Pokud používáš iOS (iPhone), nainstaluj CampusLedger na plochu přes <strong>Sdílet → Přidat na plochu</strong> (vyžaduje iOS 16.4+).
+            Tento prohlížeč nepodporuje standard Web Push notifikací. Pokud používáš iOS (iPhone), nainstaluj Campusello na plochu přes <strong>Sdílet → Přidat na plochu</strong> (vyžaduje iOS 16.4+).
           </p>
         </div>
 
@@ -374,7 +374,7 @@ async function downloadExport(format: 'csv' | 'json') {
         <p v-if="exportMessage" role="alert" class="basis-full text-xs text-rose-600">{{ exportMessage }}</p>
       </div>
     </section>
-    <p class="px-1 text-[11px] leading-relaxed text-zinc-400">CampusLedger je studentský nástroj pro osobní přehled. Kurzovní lístek pro přepočet do EUR je automaticky stahován z České národní banky (ČNB).</p>
+    <p class="px-1 text-[11px] leading-relaxed text-zinc-400">Campusello je studentský nástroj pro osobní přehled. Kurzovní lístek pro přepočet do EUR je automaticky stahován z České národní banky (ČNB).</p>
   </div>
 </template>
 

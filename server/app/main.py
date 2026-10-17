@@ -232,7 +232,7 @@ Base.metadata.create_all(bind=engine)
 with SessionLocal() as startup_db:
     seed_categories(startup_db)
 
-app = FastAPI(title="CampusLedger API", version="1.0.0")
+app = FastAPI(title="Campusello API", version="1.0.0")
 cors_origins_env = os.getenv("CORS_ORIGINS", "*").strip()
 if cors_origins_env == "*" or not cors_origins_env:
     app.add_middleware(
@@ -318,7 +318,7 @@ def fetch_cnb_eur_rate(force: bool = False) -> dict:
     try:
         resp = requests.get(
             "https://api.cnb.cz/cnbapi/exrates/daily?currency=EUR",
-            headers={"User-Agent": "CampusLedger/1.0"},
+            headers={"User-Agent": "Campusello/1.0"},
             timeout=4,
         )
         if resp.status_code == 200:
@@ -341,7 +341,7 @@ def fetch_cnb_eur_rate(force: bool = False) -> dict:
     try:
         txt_resp = requests.get(
             "https://www.cnb.cz/cs/financni-trhy/devizovy-trh/kurzy-devizoveho-trhu/kurzy-devizoveho-trhu/denni_kurz.txt",
-            headers={"User-Agent": "CampusLedger/1.0"},
+            headers={"User-Agent": "Campusello/1.0"},
             timeout=4,
         )
         if txt_resp.status_code == 200:
@@ -2199,7 +2199,7 @@ def test_push_notification(
         })
     else:
         tests_to_send.append({
-            "title": "CampusLedger · Test oznámení",
+            "title": "Campusello · Test oznámení",
             "body": "🔔 Notifikace fungují skvěle! Budeš dostávat upozornění na limit i blížící se platby.",
             "url": "/",
             "tag": "test-notification",

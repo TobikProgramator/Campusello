@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { KeyRound, ShieldCheck, WalletCards } from 'lucide-vue-next'
+import CampuselloLogo from '../components/CampuselloLogo.vue'
 import { useAuthStore } from '../stores/auth'
 import { usePreferencesStore } from '../stores/preferences'
 
@@ -13,7 +14,11 @@ const router = useRouter()
 const googleButtonRef = ref<HTMLDivElement | null>(null)
 const error = ref('')
 const scriptLoaded = ref(false)
-const manualClientId = ref(localStorage.getItem('campusledger.custom_google_client_id') || '')
+const manualClientId = ref(
+  localStorage.getItem('campusello.custom_google_client_id') ||
+  localStorage.getItem('campusledger.custom_google_client_id') ||
+  ''
+)
 
 const clientId = computed(() => {
   const envId = (import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim()
@@ -22,7 +27,7 @@ const clientId = computed(() => {
 
 function saveManualClientId() {
   if (manualClientId.value.trim()) {
-    localStorage.setItem('campusledger.custom_google_client_id', manualClientId.value.trim())
+    localStorage.setItem('campusello.custom_google_client_id', manualClientId.value.trim())
     error.value = ''
     renderGoogleButton()
   }
@@ -107,10 +112,7 @@ onMounted(() => {
   <main class="flex min-h-screen items-center justify-center bg-[#fafafa] px-5 py-10 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
     <section class="w-full max-w-md">
       <RouterLink to="/" class="mb-8 flex items-center justify-center gap-3">
-        <span class="grid size-10 place-items-center rounded-xl bg-blue-600 text-white shadow-md shadow-blue-500/25">
-          <WalletCards :size="20" />
-        </span>
-        <span class="text-base font-semibold tracking-tight">CampusLedger</span>
+        <CampuselloLogo :size="44" show-text />
       </RouterLink>
 
       <div class="rounded-3xl border border-zinc-200 bg-white p-6 shadow-soft dark:border-zinc-800 dark:bg-zinc-900 sm:p-8">

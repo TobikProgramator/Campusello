@@ -1,4 +1,4 @@
-# CampusLedger
+# Campusello
 
 A Czech-first student budgeting app with a Vue 3 + TypeScript client and a FastAPI + SQLite API.
 
@@ -47,7 +47,7 @@ The client runs at `http://localhost:5173`; the API and interactive docs are at
 
 ### Google OAuth Configuration
 
-CampusLedger uses Google OAuth via Google Identity Services for authentication.
+Campusello uses Google OAuth via Google Identity Services for authentication.
 
 1. Go to [Google Cloud Console](https://console.cloud.google.com/) > **APIs & Services** > **Credentials**.
 2. Create an **OAuth 2.0 Client ID** of type **Web application**.
@@ -59,7 +59,7 @@ CampusLedger uses Google OAuth via Google Identity Services for authentication.
 
 ## Install on a phone
 
-CampusLedger is an installable PWA. To install it as a standalone app, first
+Campusello is an installable PWA. To install it as a standalone app, first
 serve the built client and API over HTTPS and make sure `VITE_API_URL` points to
 the HTTPS API URL. Set `CORS_ORIGINS` to include the exact HTTPS client origin,
 then build and serve the client:
@@ -68,7 +68,7 @@ then build and serve the client:
 # Terminal 1: run from the project root
 cd server
 # Set these to your deployment's HTTPS URLs
-export CORS_ORIGINS="https://campusledger.example.com"
+export CORS_ORIGINS="https://campusello.example.com"
 export JWT_SECRET="replace-with-a-long-random-secret"
 uvicorn app.main:app --host 0.0.0.0 --port 8000
 
@@ -84,7 +84,7 @@ and use its public URLs in `VITE_API_URL` and `CORS_ORIGINS`.
 Open the HTTPS client URL on the phone while online. On Android, use the
 browser menu and choose **Install app** or **Add to Home screen**. On iPhone,
 open the URL in Safari, tap **Share**, then **Add to Home Screen**. Launch
-CampusLedger from the new home-screen icon. The PWA caches the application
+Campusello from the new home-screen icon. The PWA caches the application
 shell; account data still requires a connection to the API.
 
 ### Deploy on Render
@@ -96,7 +96,7 @@ storage for the SQLite database and uploaded profile photos. The API service
 uses a persistent disk, which requires a paid Render plan.
 
 After deployment, Render displays the client URL ending in `.onrender.com`.
-Open that HTTPS URL on your phone to install CampusLedger. Keep both services
+Open that HTTPS URL on your phone to install Campusello. Keep both services
 running; the frontend and account data depend on the API service. Do not change
 `JWT_SECRET` after deployment, or existing login tokens will stop working.
 

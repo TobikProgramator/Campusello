@@ -1,13 +1,13 @@
-// Push notification event listener for CampusLedger PWA
+// Push notification event listener for Campusello PWA
 
 self.addEventListener('push', (event) => {
   let data = {
-    title: 'CampusLedger',
-    body: 'Nové oznámení z CampusLedger.',
-    icon: '/icons/campusledger-192.png',
-    badge: '/icons/campusledger-192.png',
+    title: 'Campusello',
+    body: 'Nové oznámení z Campusello.',
+    icon: '/icons/campusello-192.png',
+    badge: '/icons/campusello-192.png',
     url: '/',
-    tag: 'campusledger',
+    tag: 'campusello',
   }
 
   if (event.data) {
@@ -21,14 +21,14 @@ self.addEventListener('push', (event) => {
 
   const options = {
     body: data.body,
-    icon: data.icon || '/icons/campusledger-192.png',
-    badge: data.badge || '/icons/campusledger-192.png',
+    icon: data.icon || '/icons/campusello-192.png',
+    badge: data.badge || '/icons/campusello-192.png',
     data: {
       url: data.url || '/',
       dateOfArrival: Date.now(),
     },
     vibrate: [100, 50, 100],
-    tag: data.tag || 'campusledger-alert',
+    tag: data.tag || 'campusello-alert',
     renotify: true,
   }
 

@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 import { ArrowLeftRight, ChartNoAxesCombined, CircleHelp, Home, LogOut, Moon, Plus, Settings2, Sun, UserRound, WalletCards } from 'lucide-vue-next'
+import CampuselloLogo from '../components/CampuselloLogo.vue'
 import TransactionModal from '../components/TransactionModal.vue'
 import { usePreferencesStore } from '../stores/preferences'
 import { useProfileStore } from '../stores/profile'
@@ -46,8 +47,7 @@ onMounted(async () => {
   <div class="min-h-screen bg-[#fafafa] text-zinc-900 transition-colors dark:bg-zinc-950 dark:text-zinc-100">
     <aside class="fixed inset-y-0 left-0 z-20 hidden w-[244px] flex-col border-r border-zinc-200/80 bg-white px-4 py-5 dark:border-zinc-800 dark:bg-zinc-950 md:flex">
       <RouterLink to="/" class="mb-10 flex items-center gap-3 px-2">
-        <span class="grid size-9 place-items-center rounded-xl bg-blue-600 text-white shadow-md shadow-blue-500/25"><WalletCards :size="19" /></span>
-        <span><span class="block text-[14px] font-semibold tracking-tight">CampusLedger</span><span class="text-[11px] text-zinc-400">Finance pod kontrolou</span></span>
+        <CampuselloLogo :size="38" show-text subtitle="Finance pod kontrolou" />
       </RouterLink>
       <p class="mb-3 px-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-400">Menu</p>
       <nav class="space-y-1">
