@@ -19,6 +19,8 @@ services:
           type: web
           name: campusello
           property: host
+      - key: GOOGLE_CLIENT_ID
+        sync: false
     disk:
       name: campusello-data
       mountPath: /var/data
@@ -36,6 +38,10 @@ services:
           type: web
           name: campusello-api
           property: host
+      - key: VITE_API_URL
+        sync: false
+      - key: VITE_GOOGLE_CLIENT_ID
+        sync: false
     routes:
       - type: rewrite
         source: /*

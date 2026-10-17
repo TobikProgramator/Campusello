@@ -27,12 +27,35 @@ import type {
   PushTestResult,
 } from '../types/budget'
 
+function resolveApiBaseUrl(): string {
+  const envUrl = (import.meta.env.VITE_API_URL || '').trim()
+  if (envUrl) {
+    return envUrl.endsWith('/') ? envUrl.slice(0, -1) : envUrl
+  }
+
+  const host = (import.meta.env.VITE_API_HOST || '').trim()
+  if (host) {
+    if (host.startsWith('http://') || host.startsWith('https://')) {
+      return host.endsWith('/api') ? host : `${host.replace(/\/+$/, '')}/api`
+    }
+    // Render's internal host (e.g. "campusello-api") lacks the .onrender.com domain for public browser requests
+    const fqdn = host.includes('.') ? host : `${host}.onrender.com`
+    return `https://${fqdn}/api`
+  }
+
+  if (typeof window !== 'undefined' && window.location.hostname.endsWith('.onrender.com')) {
+    return 'https://campusello-api.onrender.com/api'
+  }
+
+  if (typeof window !== 'undefined') {
+    return `${window.location.protocol}//${window.location.hostname}:8000/api`
+  }
+
+  return 'http://localhost:8000/api'
+}
+
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL
-    ?? (import.meta.env.VITE_API_HOST
-      ? `https://${import.meta.env.VITE_API_HOST}/api`
-      : undefined)
-    ?? `${window.location.protocol}//${window.location.hostname}:8000/api`,
+  baseURL: resolveApiBaseUrl(),
   headers: { 'Content-Type': 'application/json' },
 })
 
