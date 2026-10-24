@@ -277,6 +277,14 @@ def remove_avatar_file(avatar_url: Optional[str]) -> None:
         path.unlink()
 
 
+def is_email_allowed(email: str) -> bool:
+    raw = os.getenv("ALLOWED_EMAILS", "").strip()
+    if not raw:
+        return True
+    allowed = {item.strip().lower() for item in raw.split(",") if item.strip()}
+    return email.strip().lower() in allowed
+
+
 def load_transaction(db: Session, transaction_id: int, user_id: int) -> Transaction:
     transaction = db.scalar(
         select(Transaction)
@@ -443,10 +451,16 @@ def migrate_legacy_data(db: Session, user: User) -> bool:
 
 @app.post("/api/auth/register", response_model=AuthResponse, status_code=201)
 def register(payload: RegisterRequest, db: Session = Depends(get_db)):
-    if db.scalar(select(User.id).where(User.email == payload.email)):
+    email = payload.email.strip().lower()
+    if not is_email_allowed(email):
+        raise HTTPException(
+            status_code=403,
+            detail="Tento e-mail nemá oprávnění k registraci v aplikaci.",
+        )
+    if db.scalar(select(User.id).where(User.email == email)):
         raise HTTPException(status_code=409, detail="Účet s tímto e-mailem už existuje.")
     user = User(
-        email=payload.email,
+        email=email,
         password_hash=hash_password(payload.password),
         name=payload.name.strip(),
         university=payload.university.strip(),
@@ -467,6 +481,12 @@ def google_auth(payload: GoogleAuthRequest, db: Session = Depends(get_db)):
     email = str(claims.get("email", "")).strip().lower()
     if not google_id or not email:
         raise HTTPException(status_code=400, detail="Neplatný profil z Google účtu.")
+
+    if not is_email_allowed(email):
+        raise HTTPException(
+            status_code=403,
+            detail="Tento Google účet nemá přístup k aplikaci.",
+        )
 
     name = claims.get("name") or claims.get("given_name") or email.split("@")[0]
     picture = claims.get("picture")
@@ -501,7 +521,12 @@ def google_auth(payload: GoogleAuthRequest, db: Session = Depends(get_db)):
 
 @app.post("/api/auth/login", response_model=AuthResponse)
 def login(payload: LoginRequest, db: Session = Depends(get_db)):
-    email = payload.email
+    email = payload.email.strip().lower()
+    if not is_email_allowed(email):
+        raise HTTPException(
+            status_code=403,
+            detail="Tento e-mail nemá přístup k aplikaci.",
+        )
     user = db.scalar(select(User).where(User.email == email))
     if user is None or not verify_password(payload.password, user.password_hash or ""):
         raise HTTPException(status_code=401, detail="E-mail nebo heslo není správné.")
@@ -528,6 +553,11 @@ def update_profile(
     email = payload.email.strip().lower()
     if not name:
         raise HTTPException(status_code=422, detail="Jméno nesmí být prázdné.")
+    if not is_email_allowed(email):
+        raise HTTPException(
+            status_code=403,
+            detail="Změna e-mailu na tuto adresu není povolena.",
+        )
     if email and db.scalar(select(User.id).where(User.email == email, User.id != user.id)):
         raise HTTPException(status_code=409, detail="Účet s tímto e-mailem už existuje.")
     user.name = name

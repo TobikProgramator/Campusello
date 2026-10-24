@@ -21,6 +21,8 @@ services:
           property: host
       - key: GOOGLE_CLIENT_ID
         sync: false
+      - key: ALLOWED_EMAILS
+        value: tobias9.svasek@gmail.com
     disk:
       name: campusello-data
       mountPath: /var/data
