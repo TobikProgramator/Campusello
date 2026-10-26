@@ -151,7 +151,7 @@ async function deleteGoal(goal: SavingsGoal) {
         <p class="mt-0.5 text-xs text-zinc-400">Přehled peněženek, denních limitů a rozpočtů.</p>
       </div>
       <button
-        class="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm shadow-blue-500/25 transition hover:bg-blue-700 active:scale-95 dark:bg-blue-600 dark:hover:bg-blue-500"
+        class="hidden items-center gap-2 rounded-xl bg-blue-600 px-3.5 py-2 text-xs sm:inline-flex font-semibold text-white shadow-sm shadow-blue-500/25 transition hover:bg-blue-700 active:scale-95 dark:bg-blue-600 dark:hover:bg-blue-500"
         @click="emit('addTransaction')"
       >
         <CirclePlus :size="15" /> Přidat transakci

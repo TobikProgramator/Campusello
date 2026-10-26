@@ -13,7 +13,16 @@
 }
 
 * { box-sizing: border-box; }
-body { margin: 0; min-width: 320px; min-height: 100vh; }
+html { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
+body { margin: 0; min-width: 320px; min-height: 100vh; min-height: 100dvh; overflow-x: hidden; }
+button, a { touch-action: manipulation; }
+
+@media (max-width: 767px) {
+  /* 16px inputs stop iOS Safari zooming the page on focus */
+  input, select, textarea { font-size: 16px !important; }
+  /* Bottom-sheet modals: stay inside the visible viewport and clear the home indicator */
+  section[role="dialog"] { max-height: 92dvh; overflow-y: auto; overscroll-behavior: contain; padding-bottom: max(1.5rem, env(safe-area-inset-bottom)); }
+}
 button, input, select { font: inherit; }
 button { cursor: pointer; }
 ::selection { background: #bfdbfe; color: #1e3a8a; }

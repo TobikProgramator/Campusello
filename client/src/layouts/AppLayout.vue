@@ -24,8 +24,8 @@ function nextStudentTip() {
 }
 const title = computed(() => String(route.meta.title || 'Dashboard'))
 const nav = [
-  { label: 'Dashboard', path: '/', icon: Home },
-  { label: 'Transakce', path: '/transakce', icon: ArrowLeftRight },
+  { label: 'Dashboard', mobileLabel: 'Domů', path: '/', icon: Home },
+  { label: 'Transakce', mobileLabel: 'Platby', path: '/transakce', icon: ArrowLeftRight },
   { label: 'Rozpočty', path: '/rozpocty', icon: WalletCards },
   { label: 'Přehledy', path: '/prehledy', icon: ChartNoAxesCombined },
   { label: 'Nastavení', path: '/nastaveni', icon: Settings2 },
@@ -95,38 +95,41 @@ onMounted(async () => {
     </aside>
 
     <div class="md:pl-[244px]">
-      <header class="sticky top-0 z-10 border-b border-zinc-200/70 bg-[#fafafa]/85 px-3.5 backdrop-blur-xl dark:border-zinc-800 dark:bg-zinc-950/85 sm:px-6 md:px-10">
-        <div class="mx-auto flex h-[64px] sm:h-[68px] max-w-[1160px] items-center justify-between">
-          <div><p class="text-[11px] text-zinc-400">Osobní finance <span class="px-1">/</span> <span class="text-zinc-600 dark:text-zinc-300">{{ title }}</span></p><h1 class="mt-0.5 text-[15px] font-semibold tracking-tight">{{ title }}</h1></div>
+      <header class="sticky top-0 z-10 border-b pt-[env(safe-area-inset-top)] border-zinc-200/70 bg-[#fafafa]/85 px-3.5 backdrop-blur-xl dark:border-zinc-800 dark:bg-zinc-950/85 sm:px-6 md:px-10">
+        <div class="mx-auto flex h-14 max-w-[1160px] items-center justify-between sm:h-[68px]">
+          <RouterLink to="/" class="sm:hidden" aria-label="Campusello"><CampuselloLogo :size="30" show-text /></RouterLink>
+          <div class="hidden sm:block"><p class="text-[11px] text-zinc-400">Osobní finance <span class="px-1">/</span> <span class="text-zinc-600 dark:text-zinc-300">{{ title }}</span></p><h1 class="mt-0.5 text-[15px] font-semibold tracking-tight">{{ title }}</h1></div>
           <div class="flex items-center gap-2">
             <!-- Quick Currency Switcher (CZK / EUR) -->
             <button
               type="button"
               @click="preferences.toggleCurrency()"
               :title="preferences.currency === 'EUR' ? `Měna EUR (kurz ČNB: ${preferences.euroRate.toFixed(2)} Kč / €)` : 'Přepnout na EUR (kurz ČNB)'"
-              class="flex items-center gap-1 rounded-xl border border-zinc-200 bg-white/90 px-2.5 py-1.5 text-xs font-semibold shadow-xs transition hover:border-blue-200 hover:bg-blue-50/50 hover:text-blue-600 dark:border-zinc-800 dark:bg-zinc-900/90 dark:hover:border-blue-900 dark:hover:bg-blue-950/40 dark:hover:text-blue-300"
+              class="flex items-center gap-1 rounded-xl border border-zinc-200 bg-white/90 px-3 py-2 text-xs font-semibold shadow-xs transition hover:border-blue-200 hover:bg-blue-50/50 hover:text-blue-600 dark:border-zinc-800 dark:bg-zinc-900/90 dark:hover:border-blue-900 dark:hover:bg-blue-950/40 dark:hover:text-blue-300"
             >
               <span :class="preferences.currency === 'CZK' ? 'font-bold text-blue-600 dark:text-blue-400' : 'font-normal text-zinc-400'">Kč</span>
               <span class="text-zinc-300 dark:text-zinc-700">/</span>
               <span :class="preferences.currency === 'EUR' ? 'font-bold text-blue-600 dark:text-blue-400' : 'font-normal text-zinc-400'">€</span>
             </button>
 
-            <button aria-label="Přepnout vzhled" class="grid size-9 place-items-center rounded-xl text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 md:hidden" @click="preferences.darkMode = !preferences.darkMode"><component :is="preferences.darkMode ? Sun : Moon" :size="17" /></button>
+            <button aria-label="Přepnout vzhled" class="grid size-10 place-items-center rounded-xl text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 md:hidden" @click="preferences.darkMode = !preferences.darkMode"><component :is="preferences.darkMode ? Sun : Moon" :size="17" /></button>
             <button class="hidden items-center gap-2 rounded-xl bg-blue-600 px-3.5 py-2.5 text-xs font-semibold text-white shadow-sm shadow-blue-500/25 transition hover:bg-blue-700 active:scale-95 sm:flex" @click="modalOpen = true"><Plus :size="15" /> Přidat transakci</button>
           </div>
         </div>
       </header>
 
-      <main class="mx-auto max-w-[1160px] px-3.5 pb-28 pt-5 sm:px-6 md:px-10 md:pb-10 md:pt-9">
+      <main class="mx-auto max-w-[1160px] px-3.5 pb-[calc(6.5rem+env(safe-area-inset-bottom))] pt-4 sm:px-6 sm:pt-5 md:px-10 md:pb-10 md:pt-9">
         <RouterView v-slot="{ Component }"><component :is="Component" @add-transaction="modalOpen = true" /></RouterView>
       </main>
     </div>
 
-    <nav class="fixed inset-x-0 bottom-0 z-30 grid h-[72px] grid-cols-7 items-center border-t border-zinc-200/90 bg-white/95 px-1 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl dark:border-zinc-800 dark:bg-zinc-950/95 md:hidden">
-      <RouterLink v-for="item in nav.slice(0, 3)" :key="item.path" :to="item.path" class="mobile-nav" active-class="mobile-active" :exact-active-class="item.path === '/' ? 'mobile-active' : ''"><component :is="item.icon" :size="19" /><span>{{ item.label }}</span></RouterLink>
-      <button aria-label="Přidat transakci" class="mx-auto grid size-12 -translate-y-3 place-items-center rounded-2xl bg-blue-600 text-white shadow-lg shadow-blue-600/35 active:scale-95 transition" @click="modalOpen = true"><Plus :size="23" /></button>
-      <RouterLink v-for="item in nav.slice(3, 5)" :key="item.path" :to="item.path" class="mobile-nav" active-class="mobile-active"><component :is="item.icon" :size="19" /><span>{{ item.label }}</span></RouterLink>
-      <RouterLink to="/profil" class="mobile-nav" active-class="mobile-active"><component :is="UserRound" :size="19" /><span>Profil</span></RouterLink>
+    <nav class="fixed inset-x-0 bottom-0 z-30 border-t border-zinc-200/90 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl dark:border-zinc-800 dark:bg-zinc-950/95 md:hidden" aria-label="Hlavní navigace">
+      <div class="mx-auto grid h-16 max-w-md grid-cols-[repeat(3,1fr)_auto_repeat(3,1fr)] items-stretch">
+        <RouterLink v-for="item in nav.slice(0, 3)" :key="item.path" :to="item.path" class="mobile-nav" active-class="mobile-active" :exact-active-class="item.path === '/' ? 'mobile-active' : ''"><component :is="item.icon" :size="21" :stroke-width="1.8" /><span>{{ item.mobileLabel || item.label }}</span></RouterLink>
+        <div class="grid w-14 place-items-center"><button aria-label="Přidat transakci" class="grid size-12 place-items-center rounded-2xl bg-blue-600 text-white shadow-md shadow-blue-600/30 transition active:scale-95" @click="modalOpen = true"><Plus :size="22" :stroke-width="2.2" /></button></div>
+        <RouterLink v-for="item in nav.slice(3, 5)" :key="item.path" :to="item.path" class="mobile-nav" active-class="mobile-active"><component :is="item.icon" :size="21" :stroke-width="1.8" /><span>{{ item.label }}</span></RouterLink>
+        <RouterLink to="/profil" class="mobile-nav" active-class="mobile-active"><component :is="UserRound" :size="21" :stroke-width="1.8" /><span>Profil</span></RouterLink>
+      </div>
     </nav>
     <TransactionModal :open="modalOpen" @close="modalOpen = false" />
   </div>
@@ -135,7 +138,7 @@ onMounted(async () => {
 <style scoped>
 .nav-link { @apply flex items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] font-medium text-zinc-500 transition hover:bg-blue-50 hover:text-blue-600 dark:text-zinc-400 dark:hover:bg-blue-950/40 dark:hover:text-blue-300; }
 .nav-active { @apply bg-blue-50 text-blue-600 font-semibold dark:bg-blue-950/60 dark:text-blue-400; }
-.mobile-nav { @apply flex flex-col items-center justify-center gap-1 whitespace-nowrap text-[8px] font-medium text-zinc-400 transition; }
+.mobile-nav { @apply flex min-w-0 flex-col items-center justify-center gap-1 whitespace-nowrap text-[10px] font-medium leading-none text-zinc-400 transition active:text-blue-600; }
 .mobile-active { @apply text-blue-600 font-semibold dark:text-blue-400; }
 </style>
 
