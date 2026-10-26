@@ -60,6 +60,27 @@ function getSubscriptionPayload(sub: PushSubscription) {
   }
 }
 
+const OPT_OUT_KEY = 'push.deviceOptOut'
+
+function isDeviceOptedOut(): boolean {
+  try { return localStorage.getItem(OPT_OUT_KEY) === '1' } catch { return false }
+}
+
+function setDeviceOptOut(value: boolean) {
+  try {
+    if (value) localStorage.setItem(OPT_OUT_KEY, '1')
+    else localStorage.removeItem(OPT_OUT_KEY)
+  } catch {
+    // storage unavailable; the device simply stays auto-enrolled
+  }
+}
+
+function sameKey(sub: PushSubscription, vapidKey: string): boolean {
+  const current = sub.options?.applicationServerKey
+  if (!current) return true
+  return arrayBufferToBase64Url(current as ArrayBuffer) === vapidKey.replace(/=+$/, '')
+}
+
 export const useNotificationsStore = defineStore('notifications', () => {
   const isSupported = ref(false)
   const permission = ref<NotificationPermission>('default')
@@ -103,38 +124,74 @@ export const useNotificationsStore = defineStore('notifications', () => {
     })
   }
 
+  /**
+   * Makes this device a push target for the signed-in user. A subscription made with
+   * outdated VAPID keys is replaced, and the server record is always refreshed so the
+   * endpoint belongs to whoever is signed in here now.
+   */
+  async function enrollDevice(): Promise<boolean> {
+    const vapidKey = await budgetApi.getVapidPublicKey()
+    const reg = await navigator.serviceWorker.ready
+
+    let sub = await reg.pushManager.getSubscription()
+    if (sub && !sameKey(sub, vapidKey)) {
+      const staleEndpoint = sub.endpoint
+      await sub.unsubscribe()
+      await budgetApi.unsubscribePush(staleEndpoint).catch(() => {})
+      sub = null
+    }
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(vapidKey),
+      })
+    }
+    await syncSubscription(sub)
+    return true
+  }
+
   async function init() {
     await checkSupport()
     if (!isSupported.value) return
 
     try {
-      const reg = await navigator.serviceWorker.ready
-      const sub = await reg.pushManager.getSubscription()
-
-      // Fetch user settings from server
       const settings = await budgetApi.getNotificationSettings()
       notifyDailyLimit.value = settings.notify_daily_limit
       notifyRecurringBills.value = settings.notify_recurring_bills
 
-      if (sub) {
-        // If server doesn't have subscription yet, sync it
-        if (!settings.subscribed) {
-          try {
-            await syncSubscription(sub)
-            isSubscribed.value = true
-          } catch (syncErr) {
-            console.warn('Sync existing subscription failed:', syncErr)
-            isSubscribed.value = false
-          }
-        } else {
-          isSubscribed.value = true
+      // Permission already granted on this device and not switched off here: enroll it
+      // automatically so every signed-in device gets the alerts without a manual step.
+      if (Notification.permission === 'granted' && !isDeviceOptedOut()) {
+        try {
+          isSubscribed.value = await enrollDevice()
+        } catch (enrollErr) {
+          console.warn('Automatic device enrollment failed:', enrollErr)
+          isSubscribed.value = false
         }
-      } else {
-        isSubscribed.value = false
+        return
       }
+
+      const reg = await navigator.serviceWorker.ready
+      isSubscribed.value = Boolean(await reg.pushManager.getSubscription())
     } catch {
       // User might not be logged in yet or service worker still loading
     }
+  }
+
+  /** Called on sign-out: this device stops receiving the account's notifications. */
+  async function releaseDevice() {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) return
+    const work = (async () => {
+      const reg = await navigator.serviceWorker.ready
+      const sub = await reg.pushManager.getSubscription()
+      if (!sub) return
+      const endpoint = sub.endpoint
+      await budgetApi.unsubscribePush(endpoint).catch(() => {})
+      await sub.unsubscribe()
+    })()
+    // Never hold sign-out hostage to a slow network
+    await Promise.race([work.catch(() => {}), new Promise((resolve) => setTimeout(resolve, 2500))])
+    isSubscribed.value = false
   }
 
   async function enableNotifications(): Promise<boolean> {
@@ -160,18 +217,8 @@ export const useNotificationsStore = defineStore('notifications', () => {
         return false
       }
 
-      const vapidKey = await budgetApi.getVapidPublicKey()
-      const reg = await navigator.serviceWorker.ready
-
-      let sub = await reg.pushManager.getSubscription()
-      if (!sub) {
-        sub = await reg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(vapidKey),
-        })
-      }
-
-      await syncSubscription(sub)
+      setDeviceOptOut(false)
+      await enrollDevice()
       isSubscribed.value = true
       statusMessage.value = 'Oznámení byla úspěšně aktivována!'
       return true
@@ -194,6 +241,7 @@ export const useNotificationsStore = defineStore('notifications', () => {
     statusMessage.value = ''
 
     try {
+      setDeviceOptOut(true)
       if ('serviceWorker' in navigator) {
         const reg = await navigator.serviceWorker.ready
         const sub = await reg.pushManager.getSubscription()
@@ -290,6 +338,7 @@ export const useNotificationsStore = defineStore('notifications', () => {
     errorMessage,
     canEnable,
     init,
+    releaseDevice,
     enableNotifications,
     disableNotifications,
     updateSetting,

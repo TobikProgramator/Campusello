@@ -19,6 +19,8 @@ services:
           type: web
           name: campusello
           property: host
+      - key: VAPID_KEYS_FILE
+        value: /var/data/vapid_keys.json
       - key: GOOGLE_CLIENT_ID
         sync: false
       - key: ALLOWED_EMAILS

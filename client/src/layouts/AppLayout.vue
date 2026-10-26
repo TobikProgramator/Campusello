@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { RouterLink, RouterView, useRoute } from 'vue-router'
+import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { ArrowLeftRight, ChartNoAxesCombined, CircleHelp, Home, LogOut, Moon, Plus, Settings2, Sun, UserRound, WalletCards } from 'lucide-vue-next'
 import CampuselloLogo from '../components/CampuselloLogo.vue'
 import TransactionModal from '../components/TransactionModal.vue'
@@ -12,6 +12,7 @@ import { budgetApi } from '../services/api'
 import { getRandomStudentTip, type StudentTip } from '../constants/studentTips'
 
 const route = useRoute()
+const router = useRouter()
 const preferences = usePreferencesStore()
 const profile = useProfileStore()
 const auth = useAuthStore()
@@ -21,6 +22,10 @@ const studentTip = ref<StudentTip>(getRandomStudentTip())
 
 function nextStudentTip() {
   studentTip.value = getRandomStudentTip(studentTip.value.id)
+}
+async function signOut() {
+  await auth.logout()
+  router.replace('/prihlaseni')
 }
 const title = computed(() => String(route.meta.title || 'Dashboard'))
 const nav = [
@@ -89,7 +94,7 @@ onMounted(async () => {
             <div class="grid size-9 shrink-0 place-items-center overflow-hidden rounded-full bg-zinc-100 text-xs font-semibold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"><img v-if="profile.avatarUrl" :src="profile.avatarUrl" alt="" class="size-full object-cover" /><span v-else>{{ profile.profile?.name.slice(0, 1).toUpperCase() || 'S' }}</span></div>
             <div class="min-w-0"><p class="truncate text-xs font-medium">{{ profile.profile?.name || 'Student' }}</p><p class="truncate text-[11px] text-zinc-400">{{ profile.profile?.university || 'Osobní rozpočet' }}</p></div>
           </RouterLink>
-          <button aria-label="Odhlásit se" title="Odhlásit se" class="ml-auto rounded-lg p-2 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-white" @click="auth.logout(); $router.replace('/prihlaseni')"><LogOut :size="16" /></button>
+          <button aria-label="Odhlásit se" title="Odhlásit se" class="ml-auto rounded-lg p-2 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-white" @click="signOut"><LogOut :size="16" /></button>
         </div>
       </div>
     </aside>

@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { budgetApi } from '../services/api'
 import { useProfileStore } from './profile'
 import { useTransactionsStore } from './transactions'
+import { useNotificationsStore } from './notifications'
 import type { RegisterDraft, StudentProfile } from '../types/budget'
 
 const TOKEN_KEY = 'budget.authToken'
@@ -92,7 +93,9 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  function logout() {
+  async function logout() {
+    // Needs the token, so unregister this device before it is cleared
+    await useNotificationsStore().releaseDevice().catch(() => {})
     setToken(null)
     user.value = null
     initialized.value = true

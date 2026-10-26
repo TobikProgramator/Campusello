@@ -70,6 +70,11 @@ async function removeAvatar() {
   }
 }
 
+async function signOut() {
+  await auth.logout()
+  router.replace('/prihlaseni')
+}
+
 async function deleteAccount() {
   const confirmed = window.confirm(
     'Opravdu chceš smazat svůj studentský účet? Všechny tvé transakce, rozpočty, fixní výdaje a data budou nenávratně odstraněna.'
@@ -78,7 +83,7 @@ async function deleteAccount() {
   deletingAccount.value = true
   try {
     await budgetApi.deleteAccount()
-    auth.logout()
+    await auth.logout()
     router.replace('/prihlaseni')
   } catch {
     profileMessage.value = 'Účet se nepodařilo smazat. Zkus to prosím znovu.'
@@ -107,7 +112,7 @@ async function deleteAccount() {
       <label class="text-xs font-medium text-zinc-600 dark:text-zinc-300">Studijní program<input v-model="profileForm.study_program" maxlength="160" class="field mt-1.5" placeholder="Např. Informatika" /></label>
       <div class="flex flex-wrap items-center gap-3 sm:col-span-2">
         <button :disabled="savingProfile || profileStore.loading" class="rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white shadow-sm shadow-blue-500/20 hover:bg-blue-700 disabled:opacity-50 dark:bg-blue-600 dark:hover:bg-blue-500">{{ savingProfile ? 'Ukládám…' : 'Uložit profil' }}</button>
-        <button type="button" class="rounded-xl border border-zinc-200 px-4 py-2.5 text-xs font-medium text-zinc-600 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800" @click="auth.logout(); router.replace('/prihlaseni')">Odhlásit se</button>
+        <button type="button" class="rounded-xl border border-zinc-200 px-4 py-2.5 text-xs font-medium text-zinc-600 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800" @click="signOut">Odhlásit se</button>
         <p v-if="profileMessage || profileStore.error" role="status" class="text-xs text-zinc-500">{{ profileMessage || profileStore.error }}</p>
       </div>
     </form>

@@ -11,7 +11,9 @@ from py_vapid import Vapid
 import pywebpush
 from sqlalchemy.orm import Session
 
-KEYS_FILE = Path(__file__).resolve().parent.parent / "vapid_keys.json"
+# Keys must survive redeploys: regenerated keys silently invalidate every stored subscription.
+# On Render point VAPID_KEYS_FILE at the persistent disk (see render.yaml).
+KEYS_FILE = Path(os.environ.get("VAPID_KEYS_FILE") or Path(__file__).resolve().parent.parent / "vapid_keys.json")
 VAPID_CLAIM_EMAIL = os.environ.get("VAPID_CLAIM_EMAIL", "mailto:podpora@campusello.cz")
 
 _cached_pub_b64: Optional[str] = None
@@ -63,6 +65,7 @@ def get_vapid_instance() -> tuple[str, Vapid]:
     priv_pem = v.private_pem().decode("utf-8")
 
     try:
+        KEYS_FILE.parent.mkdir(parents=True, exist_ok=True)
         with open(KEYS_FILE, "w", encoding="utf-8") as f:
             json.dump({"public_key": pub_b64, "private_key": priv_pem}, f, indent=2)
     except Exception as e:

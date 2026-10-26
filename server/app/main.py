@@ -2166,13 +2166,17 @@ def subscribe_push(
         existing.notify_daily_limit = payload.notify_daily_limit
         existing.notify_recurring_bills = payload.notify_recurring_bills
     else:
+        # A new device inherits the user's current preferences so every device behaves the same.
+        sibling = db.scalar(
+            select(PushSubscription).where(PushSubscription.user_id == user.id).order_by(PushSubscription.id)
+        )
         new_sub = PushSubscription(
             user_id=user.id,
             endpoint=payload.endpoint,
             p256dh=payload.keys.p256dh,
             auth=payload.keys.auth,
-            notify_daily_limit=payload.notify_daily_limit,
-            notify_recurring_bills=payload.notify_recurring_bills,
+            notify_daily_limit=sibling.notify_daily_limit if sibling else payload.notify_daily_limit,
+            notify_recurring_bills=sibling.notify_recurring_bills if sibling else payload.notify_recurring_bills,
         )
         db.add(new_sub)
     db.commit()
