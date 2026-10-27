@@ -1,4 +1,6 @@
 import axios from 'axios'
+import { getDeviceId } from './device'
+import { pushNoticesFromHeader } from './notices'
 import type {
   BudgetLimit,
   AuthResponse,
@@ -57,6 +59,17 @@ function resolveApiBaseUrl(): string {
 const api = axios.create({
   baseURL: resolveApiBaseUrl(),
   headers: { 'Content-Type': 'application/json' },
+})
+
+api.interceptors.request.use((config) => {
+  const deviceId = getDeviceId()
+  if (deviceId) config.headers.set('X-Device-Id', deviceId)
+  return config
+})
+
+api.interceptors.response.use((response) => {
+  pushNoticesFromHeader(response.headers['x-notices'])
+  return response
 })
 
 export const budgetApi = {
@@ -218,7 +231,7 @@ export const budgetApi = {
   async getNotificationSettings() {
     return (await api.get<PushSettings>('/notifications/settings')).data
   },
-  async updateNotificationSettings(payload: Partial<PushSettings>) {
+  async updateNotificationSettings(payload: Partial<PushSettings> & { timezone?: string }) {
     return (await api.put<PushSettings>('/notifications/settings', payload)).data
   },
   async subscribePush(payload: {
@@ -227,6 +240,9 @@ export const budgetApi = {
     device_id?: string
     notify_daily_limit?: boolean
     notify_recurring_bills?: boolean
+    quiet_start?: string | null
+    quiet_end?: string | null
+    timezone?: string
   }) {
     return (await api.post<PushSettings>('/notifications/subscribe', payload)).data
   },

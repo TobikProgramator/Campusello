@@ -119,4 +119,8 @@ class PushSubscription(Base):
     notify_recurring_bills: Mapped[bool] = mapped_column(Boolean, default=True)
     last_daily_limit_notified: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     last_bill_notified_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    # Quiet hours as local "HH:MM" in the device's IANA timezone; both null = off.
+    quiet_start: Mapped[Optional[str]] = mapped_column(String(5), nullable=True)
+    quiet_end: Mapped[Optional[str]] = mapped_column(String(5), nullable=True)
+    timezone: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
 

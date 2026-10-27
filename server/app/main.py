@@ -7,13 +7,15 @@ import math
 import os
 import warnings
 from calendar import monthrange
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone as dt_timezone
+from urllib.parse import quote
+from zoneinfo import ZoneInfo
 from io import BytesIO
 from pathlib import Path
 from typing import Optional, Union
 from uuid import uuid4
 
-from fastapi import Depends, FastAPI, File, HTTPException, Query, Response, UploadFile
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, UnidentifiedImageError
@@ -128,6 +130,9 @@ def migrate_legacy_columns() -> None:
                 connection.execute(
                     text("ALTER TABLE push_subscriptions ADD COLUMN device_id VARCHAR(64)")
                 )
+            for column, ddl in (("quiet_start", "VARCHAR(5)"), ("quiet_end", "VARCHAR(5)"), ("timezone", "VARCHAR(64)")):
+                if column not in push_columns:
+                    connection.execute(text(f"ALTER TABLE push_subscriptions ADD COLUMN {column} {ddl}"))
         if inspector.has_table("categories"):
             cat_columns = {column["name"] for column in inspector.get_columns("categories")}
             if "is_fixed" not in cat_columns:
@@ -245,6 +250,8 @@ if cors_origins_env == "*" or not cors_origins_env:
         allow_origin_regex=r"^https://.*\.onrender\.com$",
         allow_methods=["*"],
         allow_headers=["*"],
+        # Cross-origin JS can only read headers listed here
+        expose_headers=["X-Notices"],
     )
 else:
     allowed_origins = [
@@ -262,6 +269,8 @@ else:
         allow_origin_regex=r"^https://.*\.onrender\.com$",
         allow_methods=["*"],
         allow_headers=["*"],
+        # Cross-origin JS can only read headers listed here
+        expose_headers=["X-Notices"],
     )
 UPLOAD_DIR = Path(
     os.getenv("UPLOAD_DIR", str(Path(__file__).resolve().parents[1] / "uploads"))
@@ -870,11 +879,18 @@ def list_transactions(
     return db.scalars(query).unique().all()
 
 
+def get_device_id(x_device_id: Optional[str] = Header(default=None, max_length=64)) -> Optional[str]:
+    """Per-install id the client sends on every request (see client/src/services/device.ts)."""
+    return x_device_id or None
+
+
 @app.post("/api/transactions", response_model=TransactionOut, status_code=201)
 def create_transaction(
     payload: TransactionCreate,
+    response: Response,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
+    device_id: Optional[str] = Depends(get_device_id),
 ):
     category = db.get(Category, payload.category_id)
     if category is None:
@@ -895,7 +911,7 @@ def create_transaction(
     db.commit()
     if payload.kind == "expense":
         try:
-            check_and_send_budget_and_daily_limit_push(db, user, payload.date, payload.category_id)
+            attach_notices(response, check_and_send_budget_and_daily_limit_push(db, user, payload.date, payload.category_id, origin_device_id=device_id))
         except Exception as e:
             print(f"Error checking daily limit push: {e}")
     return load_transaction(db, transaction.id, user.id)
@@ -932,8 +948,10 @@ def delete_transaction(
 def update_transaction(
     transaction_id: int,
     payload: TransactionUpdate,
+    response: Response,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
+    device_id: Optional[str] = Depends(get_device_id),
 ):
     transaction = db.scalar(
         select(Transaction).where(
@@ -963,7 +981,7 @@ def update_transaction(
     sync_user_wallets_and_balance(db, user)
     if payload.kind == "expense":
         try:
-            check_and_send_budget_and_daily_limit_push(db, user, payload.date, payload.category_id)
+            attach_notices(response, check_and_send_budget_and_daily_limit_push(db, user, payload.date, payload.category_id, origin_device_id=device_id))
         except Exception as e:
             print(f"Error checking daily limit push: {e}")
     return load_transaction(db, transaction_id, user.id)
@@ -1108,8 +1126,10 @@ def list_budgets(db: Session = Depends(get_db), user: User = Depends(get_current
 @app.post("/api/budgets", response_model=BudgetOut, status_code=201)
 def create_budget(
     payload: BudgetCreate,
+    response: Response,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
+    device_id: Optional[str] = Depends(get_device_id),
 ):
     category = db.get(Category, payload.category_id)
     if category is None or category.kind != "expense":
@@ -1128,7 +1148,7 @@ def create_budget(
         budget.monthly_limit = payload.monthly_limit
     db.commit()
     try:
-        check_and_send_budget_and_daily_limit_push(db, user, date.today(), payload.category_id)
+        attach_notices(response, check_and_send_budget_and_daily_limit_push(db, user, date.today(), payload.category_id, origin_device_id=device_id))
     except Exception as e:
         print(f"Error checking budget push on create: {e}")
     return next(row for row in list_budgets(db, user) if row.category_id == payload.category_id)
@@ -1138,8 +1158,10 @@ def create_budget(
 def update_budget(
     category_id: int,
     payload: BudgetUpdate,
+    response: Response,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
+    device_id: Optional[str] = Depends(get_device_id),
 ):
     category = db.get(Category, category_id)
     if category is None or category.kind != "expense":
@@ -1158,7 +1180,7 @@ def update_budget(
         budget.monthly_limit = payload.monthly_limit
     db.commit()
     try:
-        check_and_send_budget_and_daily_limit_push(db, user, date.today(), category_id)
+        attach_notices(response, check_and_send_budget_and_daily_limit_push(db, user, date.today(), category_id, origin_device_id=device_id))
     except Exception as e:
         print(f"Error checking budget push on update: {e}")
     return next(row for row in list_budgets(db, user) if row.category_id == category_id)
@@ -1834,12 +1856,66 @@ def export_data(
     raise HTTPException(status_code=404, detail="Formát exportu musí být csv nebo json.")
 
 
+DEFAULT_PUSH_TIMEZONE = "Europe/Prague"
+
+
+def in_quiet_hours(sub: PushSubscription, now: datetime) -> bool:
+    start, end = sub.quiet_start, sub.quiet_end
+    if not start or not end or start == end:
+        return False
+    try:
+        tz = ZoneInfo(sub.timezone or DEFAULT_PUSH_TIMEZONE)
+    except Exception:
+        tz = ZoneInfo(DEFAULT_PUSH_TIMEZONE)
+    local = now.astimezone(tz).strftime("%H:%M")
+    if start < end:
+        return start <= local < end
+    return local >= start or local < end  # window crosses midnight, e.g. 22:00–07:00
+
+
+def push_targets(subs: list[PushSubscription], origin_device_id: Optional[str] = None) -> list[PushSubscription]:
+    """Devices that should buzz: not the one that caused the event, and not in quiet hours."""
+    now = datetime.now(dt_timezone.utc)
+    return [
+        s for s in subs
+        if not (origin_device_id and s.device_id == origin_device_id) and not in_quiet_hours(s, now)
+    ]
+
+
+def deliver_push(
+    targets: list[PushSubscription], title: str, body: str, url: str, tag: str, expired_ids: list[int]
+) -> list[PushSubscription]:
+    """Sends one notification to each target; returns the ones it reached."""
+    delivered = []
+    for s in targets:
+        success, is_expired = send_web_push(
+            endpoint=s.endpoint, p256dh=s.p256dh, auth=s.auth, title=title, body=body, url=url, tag=tag
+        )
+        if success:
+            delivered.append(s)
+        elif is_expired:
+            expired_ids.append(s.id)
+    return delivered
+
+
+def attach_notices(response: Response, notices: list[dict]) -> None:
+    """Hands in-app notices to the originating device; header values must be ASCII."""
+    if notices:
+        response.headers["X-Notices"] = quote(json.dumps(notices, ensure_ascii=False))
+
+
 def check_and_send_budget_and_daily_limit_push(
     db: Session,
     user: User,
     target_date: Union[date, str],
     category_id: Optional[int] = None,
-) -> list[str]:
+    origin_device_id: Optional[str] = None,
+) -> list[dict]:
+    """Pushes spending alerts to the user's other devices.
+
+    The device that caused the change is skipped; the alerts are returned so the caller can
+    show them in-app on that device instead.
+    """
     if isinstance(target_date, str):
         try:
             target_date = date.fromisoformat(target_date)
@@ -1852,16 +1928,15 @@ def check_and_send_budget_and_daily_limit_push(
             or_(PushSubscription.notify_daily_limit.is_(True), PushSubscription.notify_daily_limit.is_(None)),
         )
     ).all()
-    print(f"[Push Debug] check_and_send_budget_and_daily_limit_push user={user.id}, cat={category_id}, target_date={target_date}, subs_count={len(subs)}")
-    if not subs:
-        return []
+    targets = push_targets(subs, origin_device_id)
+    print(f"[Push Debug] check_and_send_budget_and_daily_limit_push user={user.id}, cat={category_id}, target_date={target_date}, subs_count={len(subs)}, targets={len(targets)}")
 
     today = date.today()
     total_days_in_month = monthrange(today.year, today.month)[1]
     start_of_month = today.replace(day=1)
     end_of_month = today.replace(day=total_days_in_month)
-    expired_ids = []
-    notified_alerts: list[str] = []
+    expired_ids: list[int] = []
+    alerts: list[dict] = []
     cat_alert_sent = False
 
     # 1. Check category budget limit
@@ -1926,42 +2001,18 @@ def check_and_send_budget_and_daily_limit_push(
                 over = month_spent - budget.monthly_limit
                 cat_title = f"⚠️ Překročen měsíční rozpočet: {cat_name}"
                 cat_body = f"V kategorii {cat_name} jsi vyčerpal {month_spent} Kč z měsíčního limitu {budget.monthly_limit} Kč (+{over} Kč nad limit)."
-                for s in subs:
-                    success, is_expired = send_web_push(
-                        endpoint=s.endpoint,
-                        p256dh=s.p256dh,
-                        auth=s.auth,
-                        title=cat_title,
-                        body=cat_body,
-                        url="/rozpocty",
-                        tag=f"budget-limit-month-{budget.category_id}",
-                    )
-                    if success:
-                        cat_alert_sent = True
-                        notified_alerts.append(cat_title)
-                    elif is_expired:
-                        expired_ids.append(s.id)
+                deliver_push(targets, cat_title, cat_body, "/rozpocty", f"budget-limit-month-{budget.category_id}", expired_ids)
+                alerts.append({"title": cat_title, "body": cat_body, "url": "/rozpocty"})
+                cat_alert_sent = True
 
             # Case B: Daily budget for category exceeded (if monthly limit alert not triggered)
             elif daily_cat_lim > 0 and today_cat_spent > daily_cat_lim:
                 over = today_cat_spent - daily_cat_lim
                 cat_title = f"⚠️ Překročen denní rozpočet: {cat_name}"
                 cat_body = f"V kategorii {cat_name} jsi dnes utratil {today_cat_spent} Kč z doporučených {daily_cat_lim} Kč (+{over} Kč nad denní limit)."
-                for s in subs:
-                    success, is_expired = send_web_push(
-                        endpoint=s.endpoint,
-                        p256dh=s.p256dh,
-                        auth=s.auth,
-                        title=cat_title,
-                        body=cat_body,
-                        url="/rozpocty",
-                        tag=f"budget-limit-daily-{budget.category_id}",
-                    )
-                    if success:
-                        cat_alert_sent = True
-                        notified_alerts.append(cat_title)
-                    elif is_expired:
-                        expired_ids.append(s.id)
+                deliver_push(targets, cat_title, cat_body, "/rozpocty", f"budget-limit-daily-{budget.category_id}", expired_ids)
+                alerts.append({"title": cat_title, "body": cat_body, "url": "/rozpocty"})
+                cat_alert_sent = True
 
     # 2. Check overall safe daily limit (if target_date == today and no category alert was just sent)
     if target_date == today and not cat_alert_sent:
@@ -2004,26 +2055,25 @@ def check_and_send_budget_and_daily_limit_push(
             else:
                 body = f"Dnes jsi utratil celkem {today_spent} Kč, ačkoliv tvůj doporučený denní limit je vyčerpaný (0 Kč)."
 
-            for s in subs:
-                success, is_expired = send_web_push(
-                    endpoint=s.endpoint,
-                    p256dh=s.p256dh,
-                    auth=s.auth,
-                    title=title,
-                    body=body,
-                    url="/",
-                    tag="daily-limit-alert",
-                )
-                if success:
-                    notified_alerts.append(title)
-                elif is_expired:
-                    expired_ids.append(s.id)
+            # Once per device per day: later expenses the same day don't re-alert
+            fresh = [s for s in targets if s.last_daily_limit_notified != today]
+            for s in deliver_push(fresh, title, body, "/", "daily-limit-alert", expired_ids):
+                s.last_daily_limit_notified = today
+            alerts.append({"title": title, "body": body, "url": "/"})
 
     if expired_ids:
         db.execute(delete(PushSubscription).where(PushSubscription.id.in_(expired_ids)))
-        db.commit()
+    db.commit()
 
-    return notified_alerts
+    # The originating device switched these alerts off: no in-app copy either
+    muted = origin_device_id and db.scalar(
+        select(PushSubscription.id).where(
+            PushSubscription.user_id == user.id,
+            PushSubscription.device_id == origin_device_id,
+            PushSubscription.notify_daily_limit.is_(False),
+        )
+    )
+    return [] if muted else alerts
 
 
 def check_and_send_daily_limit_push(db: Session, user: User, target_date: date) -> None:
@@ -2038,6 +2088,9 @@ def check_and_send_recurring_bills_push(db: Session, user: User) -> list[str]:
             or_(PushSubscription.notify_recurring_bills.is_(True), PushSubscription.notify_recurring_bills.is_(None)),
         )
     ).all()
+    # Reminders aren't caused by the user's own action, so every device gets them,
+    # including the one that triggered the check (quiet hours still apply).
+    subs = push_targets(subs)
     print(f"[Push Debug] check_and_send_recurring_bills_push user={user.id}, subs_count={len(subs)}")
     if not subs:
         return []
@@ -2089,23 +2142,7 @@ def check_and_send_recurring_bills_push(db: Session, user: User) -> list[str]:
             title = f"📅 Blíží se platba: {bill.name}"
             body = f"Platba {bill.amount} Kč ({bill.name}) je splatná {when_str}. Zkontroluj stav financí."
 
-            bill_sent = False
-            for s in subs:
-                success, is_expired = send_web_push(
-                    endpoint=s.endpoint,
-                    p256dh=s.p256dh,
-                    auth=s.auth,
-                    title=title,
-                    body=body,
-                    url="/rozpocty",
-                    tag=f"bill-due-{bill.id}",
-                )
-                if success:
-                    bill_sent = True
-                elif is_expired:
-                    expired_ids.append(s.id)
-
-            if bill_sent:
+            if deliver_push(subs, title, body, "/rozpocty", f"bill-due-{bill.id}", expired_ids):
                 bill.last_notified_date = today
                 bills_to_update.append(bill)
                 notified.append(f"{bill.name} ({when_str})")
@@ -2125,16 +2162,37 @@ def get_vapid_key():
     return VapidPublicKeyOut(public_key=get_vapid_public_key())
 
 
-@app.get("/api/notifications/settings", response_model=PushSettingsOut)
-def get_push_settings(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    subs = db.scalars(select(PushSubscription).where(PushSubscription.user_id == user.id)).all()
-    if not subs:
-        return PushSettingsOut(subscribed=False, notify_daily_limit=True, notify_recurring_bills=True)
-    first = subs[0]
+def this_device_subscription(db: Session, user: User, device_id: Optional[str]) -> Optional[PushSubscription]:
+    if not device_id:
+        return None
+    return db.scalar(
+        select(PushSubscription).where(PushSubscription.user_id == user.id, PushSubscription.device_id == device_id)
+    )
+
+
+def push_settings_out(sub: Optional[PushSubscription]) -> PushSettingsOut:
+    if sub is None:
+        return PushSettingsOut(subscribed=False)
     return PushSettingsOut(
         subscribed=True,
-        notify_daily_limit=first.notify_daily_limit,
-        notify_recurring_bills=first.notify_recurring_bills,
+        notify_daily_limit=sub.notify_daily_limit,
+        notify_recurring_bills=sub.notify_recurring_bills,
+        quiet_start=sub.quiet_start,
+        quiet_end=sub.quiet_end,
+    )
+
+
+@app.get("/api/notifications/settings", response_model=PushSettingsOut)
+def get_push_settings(
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+    device_id: Optional[str] = Depends(get_device_id),
+):
+    # Settings are per device; clients without a device id get the account's first row
+    if device_id:
+        return push_settings_out(this_device_subscription(db, user, device_id))
+    return push_settings_out(
+        db.scalar(select(PushSubscription).where(PushSubscription.user_id == user.id).order_by(PushSubscription.id))
     )
 
 
@@ -2143,15 +2201,26 @@ def update_push_settings(
     payload: PushSettingsUpdate,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
+    device_id: Optional[str] = Depends(get_device_id),
 ):
-    subs = db.scalars(select(PushSubscription).where(PushSubscription.user_id == user.id)).all()
+    if device_id:
+        sub = this_device_subscription(db, user, device_id)
+        subs = [sub] if sub else []
+    else:
+        subs = db.scalars(select(PushSubscription).where(PushSubscription.user_id == user.id)).all()
+    fields = payload.model_fields_set
     for s in subs:
         if payload.notify_daily_limit is not None:
             s.notify_daily_limit = payload.notify_daily_limit
         if payload.notify_recurring_bills is not None:
             s.notify_recurring_bills = payload.notify_recurring_bills
+        if "quiet_start" in fields or "quiet_end" in fields:
+            s.quiet_start = payload.quiet_start
+            s.quiet_end = payload.quiet_end
+        if payload.timezone:
+            s.timezone = payload.timezone
     db.commit()
-    return get_push_settings(db, user)
+    return push_settings_out(subs[0] if subs else None)
 
 
 @app.post("/api/notifications/subscribe", response_model=PushSettingsOut)
@@ -2170,33 +2239,22 @@ def subscribe_push(
                 or_(PushSubscription.device_id == payload.device_id, PushSubscription.device_id.is_(None)),
             )
         )
-    existing = db.scalar(
-        select(PushSubscription).where(PushSubscription.endpoint == payload.endpoint)
-    )
-    if existing:
-        existing.user_id = user.id
-        existing.device_id = payload.device_id or existing.device_id
-        existing.p256dh = payload.keys.p256dh
-        existing.auth = payload.keys.auth
-        existing.notify_daily_limit = payload.notify_daily_limit
-        existing.notify_recurring_bills = payload.notify_recurring_bills
-    else:
-        # A new device inherits the user's current preferences so every device behaves the same.
-        sibling = db.scalar(
-            select(PushSubscription).where(PushSubscription.user_id == user.id).order_by(PushSubscription.id)
-        )
-        new_sub = PushSubscription(
-            user_id=user.id,
-            endpoint=payload.endpoint,
-            device_id=payload.device_id,
-            p256dh=payload.keys.p256dh,
-            auth=payload.keys.auth,
-            notify_daily_limit=sibling.notify_daily_limit if sibling else payload.notify_daily_limit,
-            notify_recurring_bills=sibling.notify_recurring_bills if sibling else payload.notify_recurring_bills,
-        )
-        db.add(new_sub)
+    sub = db.scalar(select(PushSubscription).where(PushSubscription.endpoint == payload.endpoint))
+    if sub is None:
+        sub = PushSubscription(endpoint=payload.endpoint)
+        db.add(sub)
+    # The client sends this device's own preferences, so each device keeps its own settings
+    sub.user_id = user.id
+    sub.device_id = payload.device_id or sub.device_id
+    sub.p256dh = payload.keys.p256dh
+    sub.auth = payload.keys.auth
+    sub.notify_daily_limit = payload.notify_daily_limit
+    sub.notify_recurring_bills = payload.notify_recurring_bills
+    sub.quiet_start = payload.quiet_start
+    sub.quiet_end = payload.quiet_end
+    sub.timezone = payload.timezone or sub.timezone
     db.commit()
-    return get_push_settings(db, user)
+    return push_settings_out(sub)
 
 
 @app.post("/api/notifications/unsubscribe")
@@ -2221,8 +2279,11 @@ def test_push_notification(
     type: str = Query("general"),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
+    device_id: Optional[str] = Depends(get_device_id),
 ):
-    subs = db.scalars(select(PushSubscription).where(PushSubscription.user_id == user.id)).all()
+    # A test checks this device; quiet hours and the skip-the-sender rule don't apply
+    own = this_device_subscription(db, user, device_id)
+    subs = [own] if own else db.scalars(select(PushSubscription).where(PushSubscription.user_id == user.id)).all()
     if not subs:
         raise HTTPException(
             status_code=400,

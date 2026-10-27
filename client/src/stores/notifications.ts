@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { budgetApi } from '../services/api'
+import { getDeviceId, getTimeZone } from '../services/device'
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4)
@@ -75,25 +76,6 @@ function setDeviceOptOut(value: boolean) {
   }
 }
 
-const DEVICE_ID_KEY = 'push.deviceId'
-
-/** Stable per-install id so the server keeps one subscription per device as endpoints rotate. */
-function getDeviceId(): string | undefined {
-  try {
-    let id = localStorage.getItem(DEVICE_ID_KEY)
-    if (!id) {
-      id = typeof crypto.randomUUID === 'function'
-        ? crypto.randomUUID()
-        : Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')
-      localStorage.setItem(DEVICE_ID_KEY, id)
-    }
-    return id
-  } catch {
-    // storage unavailable; the server falls back to matching by endpoint
-    return undefined
-  }
-}
-
 function sameKey(sub: PushSubscription, vapidKey: string): boolean {
   const current = sub.options?.applicationServerKey
   if (!current) return true
@@ -106,6 +88,9 @@ export const useNotificationsStore = defineStore('notifications', () => {
   const isSubscribed = ref(false)
   const notifyDailyLimit = ref(true)
   const notifyRecurringBills = ref(true)
+  // Quiet hours for this device, "HH:MM"; both empty = off
+  const quietStart = ref('')
+  const quietEnd = ref('')
   const isLoading = ref(false)
   const isTesting = ref(false)
   const statusMessage = ref('')
@@ -141,6 +126,9 @@ export const useNotificationsStore = defineStore('notifications', () => {
       device_id: getDeviceId(),
       notify_daily_limit: notifyDailyLimit.value,
       notify_recurring_bills: notifyRecurringBills.value,
+      quiet_start: quietStart.value || null,
+      quiet_end: quietEnd.value || null,
+      timezone: getTimeZone(),
     })
   }
 
@@ -178,6 +166,8 @@ export const useNotificationsStore = defineStore('notifications', () => {
       const settings = await budgetApi.getNotificationSettings()
       notifyDailyLimit.value = settings.notify_daily_limit
       notifyRecurringBills.value = settings.notify_recurring_bills
+      quietStart.value = settings.quiet_start || ''
+      quietEnd.value = settings.quiet_end || ''
 
       // Permission already granted on this device and not switched off here: enroll it
       // automatically so every signed-in device gets the alerts without a manual step.
@@ -304,6 +294,21 @@ export const useNotificationsStore = defineStore('notifications', () => {
     }
   }
 
+  /** Quiet hours for this device only; pass two empty strings to turn them off. */
+  async function updateQuietHours(start: string, end: string) {
+    quietStart.value = start
+    quietEnd.value = end
+    try {
+      await budgetApi.updateNotificationSettings({
+        quiet_start: start && end ? start : null,
+        quiet_end: start && end ? end : null,
+        timezone: getTimeZone(),
+      })
+    } catch (err) {
+      console.warn('Nepodařilo se uložit tichý režim na server:', err)
+    }
+  }
+
   async function testNotification(type: 'general' | 'limit' | 'bill' = 'general'): Promise<boolean> {
     isTesting.value = true
     errorMessage.value = ''
@@ -352,6 +357,8 @@ export const useNotificationsStore = defineStore('notifications', () => {
     isSubscribed,
     notifyDailyLimit,
     notifyRecurringBills,
+    quietStart,
+    quietEnd,
     isLoading,
     isTesting,
     statusMessage,
@@ -362,6 +369,7 @@ export const useNotificationsStore = defineStore('notifications', () => {
     enableNotifications,
     disableNotifications,
     updateSetting,
+    updateQuietHours,
     testNotification,
   }
 })

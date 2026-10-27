@@ -4,6 +4,7 @@ import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { ArrowLeftRight, ChartNoAxesCombined, CircleHelp, Home, LogOut, Moon, Plus, Settings2, Sun, UserRound, WalletCards } from 'lucide-vue-next'
 import CampuselloLogo from '../components/CampuselloLogo.vue'
 import TransactionModal from '../components/TransactionModal.vue'
+import NoticeBanner from '../components/NoticeBanner.vue'
 import { usePreferencesStore } from '../stores/preferences'
 import { useProfileStore } from '../stores/profile'
 import { useAuthStore } from '../stores/auth'
@@ -137,6 +138,7 @@ onMounted(async () => {
       </div>
     </nav>
     <TransactionModal :open="modalOpen" @close="modalOpen = false" />
+    <NoticeBanner />
   </div>
 </template>
 

@@ -363,6 +363,9 @@ class ExchangeRateOut(BaseModel):
     fetched_at: str
 
 
+QUIET_TIME_PATTERN = r"^([01]\d|2[0-3]):[0-5]\d$"
+
+
 class PushSubscriptionKeys(BaseModel):
     p256dh: str
     auth: str
@@ -374,17 +377,26 @@ class PushSubscribeRequest(BaseModel):
     device_id: Optional[str] = Field(default=None, max_length=64)
     notify_daily_limit: bool = True
     notify_recurring_bills: bool = True
+    quiet_start: Optional[str] = Field(default=None, pattern=QUIET_TIME_PATTERN)
+    quiet_end: Optional[str] = Field(default=None, pattern=QUIET_TIME_PATTERN)
+    timezone: Optional[str] = Field(default=None, max_length=64)
 
 
 class PushSettingsOut(BaseModel):
     subscribed: bool
     notify_daily_limit: bool = True
     notify_recurring_bills: bool = True
+    quiet_start: Optional[str] = None
+    quiet_end: Optional[str] = None
 
 
 class PushSettingsUpdate(BaseModel):
     notify_daily_limit: Optional[bool] = None
     notify_recurring_bills: Optional[bool] = None
+    # Send both quiet times as null to turn quiet hours off.
+    quiet_start: Optional[str] = Field(default=None, pattern=QUIET_TIME_PATTERN)
+    quiet_end: Optional[str] = Field(default=None, pattern=QUIET_TIME_PATTERN)
+    timezone: Optional[str] = Field(default=None, max_length=64)
 
 
 class VapidPublicKeyOut(BaseModel):

@@ -262,6 +262,8 @@ export interface PushSettings {
   subscribed: boolean
   notify_daily_limit: boolean
   notify_recurring_bills: boolean
+  quiet_start?: string | null
+  quiet_end?: string | null
 }
 
 export interface PushTestResult {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import {
   AlertTriangle,
   Bell,
@@ -21,6 +21,19 @@ import { budgetApi } from '../services/api'
 const preferences = usePreferencesStore()
 const notifications = useNotificationsStore()
 const exportMessage = ref('')
+
+const quietEnabled = computed(() => Boolean(notifications.quietStart && notifications.quietEnd))
+
+function toggleQuietHours() {
+  if (quietEnabled.value) void notifications.updateQuietHours('', '')
+  else void notifications.updateQuietHours('22:00', '07:00')
+}
+
+function setQuietTime(which: 'start' | 'end', value: string) {
+  if (!value) return
+  if (which === 'start') void notifications.updateQuietHours(value, notifications.quietEnd)
+  else void notifications.updateQuietHours(notifications.quietStart, value)
+}
 
 onMounted(() => {
   void notifications.init()
@@ -249,7 +262,7 @@ async function downloadExport(format: 'csv' | 'json') {
           class="space-y-3 rounded-xl border border-zinc-200/80 bg-zinc-50/90 p-4 dark:border-zinc-800 dark:bg-zinc-800/50"
         >
           <p class="text-[11px] uppercase tracking-wider font-semibold text-zinc-400 dark:text-zinc-400">
-            Předvolby upozornění
+            Předvolby upozornění · jen toto zařízení
           </p>
 
           <!-- 1. Limit výdajů -->
@@ -310,6 +323,58 @@ async function downloadExport(format: 'csv' | 'json') {
                 :class="notifications.notifyRecurringBills ? 'translate-x-4' : 'translate-x-0'"
               />
             </button>
+          </div>
+
+          <!-- 3. Tichý režim (jen toto zařízení) -->
+          <div class="py-2 border-b border-zinc-200/60 dark:border-zinc-700/60">
+            <div class="flex items-start justify-between gap-4">
+              <div class="flex items-start gap-3">
+                <span class="mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-400">
+                  <Moon :size="15" />
+                </span>
+                <div>
+                  <h3 class="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                    Tichý režim
+                  </h3>
+                  <p class="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+                    V tomto čase toto zařízení oznámení nedostane.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                :aria-checked="quietEnabled"
+                class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none"
+                :class="quietEnabled ? 'bg-blue-600' : 'bg-zinc-300 dark:bg-zinc-700'"
+                @click="toggleQuietHours"
+              >
+                <span
+                  class="pointer-events-none inline-block size-4 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out"
+                  :class="quietEnabled ? 'translate-x-4' : 'translate-x-0'"
+                />
+              </button>
+            </div>
+            <div v-if="quietEnabled" class="mt-3 flex items-center gap-2 pl-10 text-xs text-zinc-600 dark:text-zinc-300">
+              <label class="flex items-center gap-1.5">
+                <span>Od</span>
+                <input
+                  type="time"
+                  class="rounded-lg border border-zinc-200 bg-white px-2 py-1 dark:border-zinc-700 dark:bg-zinc-900"
+                  :value="notifications.quietStart"
+                  @change="setQuietTime('start', ($event.target as HTMLInputElement).value)"
+                />
+              </label>
+              <label class="flex items-center gap-1.5">
+                <span>do</span>
+                <input
+                  type="time"
+                  class="rounded-lg border border-zinc-200 bg-white px-2 py-1 dark:border-zinc-700 dark:bg-zinc-900"
+                  :value="notifications.quietEnd"
+                  @change="setQuietTime('end', ($event.target as HTMLInputElement).value)"
+                />
+              </label>
+            </div>
           </div>
 
           <!-- Spodní lišta s testovacími tlačítky -->

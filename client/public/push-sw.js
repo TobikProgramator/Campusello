@@ -32,8 +32,30 @@ self.addEventListener('push', (event) => {
     tag: data.tag || 'campusello-alert',
   }
 
-  event.waitUntil(self.registration.showNotification(data.title, options))
+  event.waitUntil(
+    focusedClient().then((client) => {
+      // App open and focused: show an in-app banner instead of a system notification.
+      // Only Chromium allows skipping the notification; Safari/iOS revoke the subscription
+      // after pushes that show nothing, and Firefox counts them against a quota.
+      if (client && canSkipSystemNotification()) {
+        client.postMessage({ type: 'push-notice', title: data.title, body: data.body, url: data.url })
+        return
+      }
+      return self.registration.showNotification(data.title, options)
+    })
+  )
 })
+
+function focusedClient() {
+  return clients
+    .matchAll({ type: 'window', includeUncontrolled: true })
+    .then((list) => list.find((c) => c.focused && c.visibilityState === 'visible'))
+}
+
+function canSkipSystemNotification() {
+  const ua = self.navigator.userAgent
+  return /Chrome|Chromium|Edg\//.test(ua) && !/Firefox|FxiOS|CriOS/.test(ua)
+}
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
