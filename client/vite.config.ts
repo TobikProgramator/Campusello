@@ -23,7 +23,7 @@ export default defineConfig({
         name: 'Campusello',
         short_name: 'Campusello',
         description: 'Studentský přehled osobních financí.',
-        theme_color: '#2563eb',
+        theme_color: '#09090b',
         background_color: '#fafafa',
         display: 'standalone',
         start_url: '/',
