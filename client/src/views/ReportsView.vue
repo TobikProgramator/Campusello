@@ -15,6 +15,8 @@ import {
   TrendingUp,
   Wallet,
 } from 'lucide-vue-next'
+import ChartReadout from '../components/ChartReadout.vue'
+import { bandIndexAt, useChartScrub } from '../composables/useChartScrub'
 import { budgetApi } from '../services/api'
 import { hasCached, swr } from '../services/cache'
 import { usePreferencesStore } from '../stores/preferences'
@@ -27,9 +29,6 @@ const currentDate = ref(new Date())
 const loading = ref(false)
 const error = ref('')
 const report = ref<ReportData | null>(null)
-const hoveredDaily = ref<{ date: string; income: number; expense: number; label: string } | null>(null)
-const hoveredCashflow = ref<{ date: string; balance: number; label: string } | null>(null)
-const selectedWeekday = ref<string | null>(null)
 
 const periods: { id: StatsPeriod; label: string }[] = [
   { id: 'day', label: 'Den' },
@@ -177,6 +176,75 @@ const cashflowAreaPath = computed(() => {
   const bottomY = (180).toFixed(1)
   return `${base} L ${lastX},${bottomY} L ${firstX},${bottomY} Z`
 })
+
+// Chart interaction (pointer scrub for mouse/touch + keyboard)
+const CF_W = 800
+const CF_PAD = 24
+
+const dailyCount = computed(() => report.value?.daily_series?.length ?? 0)
+const weekdayCount = computed(() => report.value?.weekday_averages?.length ?? 0)
+const weeklyCount = computed(() => report.value?.weekly_expenses?.length ?? 0)
+const cashflowCount = computed(() => cashflowPoints.value.length)
+
+const dailyScrub = useChartScrub(
+  () => dailyCount.value,
+  (e, el) => bandIndexAt(dailyCount.value)(e, el),
+)
+const weekdayScrub = useChartScrub(
+  () => weekdayCount.value,
+  (e, el) => bandIndexAt(weekdayCount.value)(e, el),
+)
+const weeklyScrub = useChartScrub(
+  () => weeklyCount.value,
+  (e, el) => bandIndexAt(weeklyCount.value)(e, el),
+)
+const cashflowScrub = useChartScrub(
+  () => cashflowCount.value,
+  (e, el) => {
+    const n = cashflowCount.value
+    if (!n) return null
+    if (n === 1) return 0
+    const svg = el as SVGSVGElement
+    const m = svg.getScreenCTM()
+    if (!m) return null
+    const pt = svg.createSVGPoint()
+    pt.x = e.clientX
+    pt.y = e.clientY
+    const x = pt.matrixTransform(m.inverse()).x
+    const idx = Math.round(((x - CF_PAD) / (CF_W - CF_PAD * 2)) * (n - 1))
+    return Math.min(n - 1, Math.max(0, idx))
+  },
+)
+
+// Selections refer to indexes, so drop them whenever new data arrives
+watch(report, () => {
+  dailyScrub.clear()
+  weekdayScrub.clear()
+  weeklyScrub.clear()
+  cashflowScrub.clear()
+})
+
+const dailyActive = computed(() =>
+  dailyScrub.active.value === null ? null : report.value?.daily_series?.[dailyScrub.active.value] ?? null,
+)
+const weekdayActive = computed(() =>
+  weekdayScrub.active.value === null ? null : report.value?.weekday_averages?.[weekdayScrub.active.value] ?? null,
+)
+const weeklyActive = computed(() =>
+  weeklyScrub.active.value === null ? null : report.value?.weekly_expenses?.[weeklyScrub.active.value] ?? null,
+)
+const cashflowActive = computed(() => {
+  const i = cashflowScrub.active.value
+  if (i === null) return null
+  const pt = cashflowPoints.value[i]
+  if (!pt) return null
+  const prev = i > 0 ? cashflowPoints.value[i - 1].pt.balance : null
+  return { ...pt, delta: prev === null ? null : pt.pt.balance - prev }
+})
+
+// Thin out x labels on dense bar charts; the selected one is always shown
+const dailyLabelStep = computed(() => (dailyCount.value > 12 ? Math.ceil(dailyCount.value / 8) : 1))
+const dailyDense = computed(() => dailyCount.value > 20)
 
 function formatTxDate(dateStr: string) {
   try {
@@ -334,70 +402,52 @@ function formatTxDate(dateStr: string) {
       </div>
 
       <div v-if="report?.daily_series?.length" class="mt-4">
-        <!-- Hover / Tap Tooltip Badge (positioned outside overflow-x container so it is never clipped) -->
-        <div class="mb-3 flex min-h-[32px] items-center justify-center">
-          <div
-            v-if="hoveredDaily"
-            class="inline-flex flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-lg bg-zinc-900 px-3 py-1.5 text-xs text-white shadow-md transition-all dark:bg-zinc-100 dark:text-zinc-900"
-          >
-            <span class="font-bold">{{ hoveredDaily.label }} ({{ hoveredDaily.date }}):</span>
-            <span class="font-semibold text-emerald-400 dark:text-emerald-600">+{{ preferences.displayMoney(hoveredDaily.income) }}</span>
-            <span class="font-semibold text-rose-400 dark:text-rose-600">-{{ preferences.displayMoney(hoveredDaily.expense) }}</span>
-          </div>
-          <div v-else class="text-[11px] text-zinc-400">
-            Přejeď myší nebo klepni na den pro detail
-          </div>
-        </div>
+        <ChartReadout
+          :active="!!dailyActive"
+          :pinned="dailyScrub.pinned.value"
+          hint="Najeď myší, nebo klepni a přejeď prstem po grafu"
+          @clear="dailyScrub.clear()"
+        >
+          <template v-if="dailyActive">
+            <span class="font-bold">{{ dailyActive.label }} ({{ dailyActive.date }}):</span>
+            <span class="font-semibold text-emerald-400 dark:text-emerald-600">+{{ preferences.displayMoney(dailyActive.income) }}</span>
+            <span class="font-semibold text-rose-400 dark:text-rose-600">-{{ preferences.displayMoney(dailyActive.expense) }}</span>
+          </template>
+        </ChartReadout>
 
-        <!-- Horizontal scroller for phones with many days -->
-        <div class="overflow-x-auto pb-2 -mx-2 px-2 sm:mx-0 sm:px-0">
+        <!-- Fits the width and is scrubbed by finger/mouse; vertical swipes still scroll the page -->
+        <div
+          class="relative flex h-48 touch-pan-y select-none items-end justify-between rounded-md outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:h-52"
+          :class="dailyDense ? 'gap-px' : 'gap-1 sm:gap-2'"
+          role="group"
+          tabindex="0"
+          :aria-label="`Denní příjmy a výdaje, ${dailyCount} dní. Šipkami vyber den, Escape zruší výběr.`"
+          v-on="dailyScrub.handlers"
+        >
           <div
-            class="relative flex h-48 items-end justify-between gap-1 sm:h-52 sm:gap-2"
-            :style="{ minWidth: report.daily_series.length > 12 ? `${report.daily_series.length * 20}px` : '100%' }"
+            v-for="(d, i) in report.daily_series"
+            :key="d.date"
+            class="pointer-events-none relative flex h-full min-w-0 flex-1 flex-col items-center justify-end rounded-md transition-colors"
+            :class="dailyScrub.active.value === i ? 'bg-zinc-100 dark:bg-zinc-800' : ''"
           >
-            <div
-              v-for="d in report.daily_series"
-              :key="d.date"
-              class="group relative flex h-full flex-1 cursor-pointer flex-col items-center justify-end rounded-md transition-colors"
-              :class="hoveredDaily?.date === d.date ? 'bg-zinc-100/70 dark:bg-zinc-800/50' : ''"
-              @mouseenter="hoveredDaily = d"
-              @mouseleave="hoveredDaily = null"
-              @click="hoveredDaily = hoveredDaily?.date === d.date ? null : d"
-            >
-              <!-- Columns: Income & Expense side-by-side -->
-              <div class="flex w-full items-end justify-center gap-0.5 px-0.5 sm:gap-1" style="height: 85%;">
-                <!-- Income bar -->
-                <div
-                  class="w-1/2 max-w-3 sm:max-w-4 rounded-t-sm bg-emerald-500 transition-all group-hover:brightness-110 sm:rounded-t"
-                  :style="{ height: `${Math.max(4, Math.round((d.income / maxDailyVal) * 100))}%` }"
-                  :class="[
-                    d.income === 0 ? 'opacity-10' : 'opacity-90',
-                    hoveredDaily?.date === d.date ? 'brightness-110' : ''
-                  ]"
-                ></div>
-                <!-- Expense bar -->
-                <div
-                  class="w-1/2 max-w-3 sm:max-w-4 rounded-t-sm bg-rose-500 transition-all group-hover:brightness-110 sm:rounded-t"
-                  :style="{ height: `${Math.max(4, Math.round((d.expense / maxDailyVal) * 100))}%` }"
-                  :class="[
-                    d.expense === 0 ? 'opacity-10' : 'opacity-90',
-                    hoveredDaily?.date === d.date ? 'brightness-110' : ''
-                  ]"
-                ></div>
-              </div>
-
-              <!-- Label along bottom -->
-              <span
-                class="mt-2 text-[9px] sm:text-[10px] transition"
-                :class="
-                  hoveredDaily?.date === d.date
-                    ? 'font-bold text-zinc-900 dark:text-white'
-                    : 'text-zinc-400 group-hover:text-zinc-900 dark:group-hover:text-white'
-                "
-              >
-                {{ d.label }}
-              </span>
+            <div class="flex w-full items-end justify-center gap-px px-px" style="height: 85%;">
+              <div
+                class="w-1/2 max-w-4 rounded-t-sm bg-emerald-500 transition-all"
+                :style="{ height: `${Math.max(4, Math.round((d.income / maxDailyVal) * 100))}%` }"
+                :class="[d.income === 0 ? 'opacity-10' : 'opacity-90', dailyScrub.active.value === i ? 'brightness-110 !opacity-100' : '']"
+              ></div>
+              <div
+                class="w-1/2 max-w-4 rounded-t-sm bg-rose-500 transition-all"
+                :style="{ height: `${Math.max(4, Math.round((d.expense / maxDailyVal) * 100))}%` }"
+                :class="[d.expense === 0 ? 'opacity-10' : 'opacity-90', dailyScrub.active.value === i ? 'brightness-110 !opacity-100' : '']"
+              ></div>
             </div>
+            <span
+              class="mt-2 h-3 whitespace-nowrap text-[9px] sm:text-[10px]"
+              :class="dailyScrub.active.value === i ? 'font-bold text-zinc-900 dark:text-white' : 'text-zinc-400'"
+            >
+              <template v-if="i % dailyLabelStep === 0 || dailyScrub.active.value === i">{{ d.label }}</template>
+            </span>
           </div>
         </div>
       </div>
@@ -422,9 +472,34 @@ function formatTxDate(dateStr: string) {
       </div>
 
       <div v-if="report?.cashflow_series?.length" class="mt-5">
-        <!-- SVG Canvas with proportional height -->
+        <ChartReadout
+          :active="!!cashflowActive"
+          :pinned="cashflowScrub.pinned.value"
+          hint="Najeď myší, nebo klepni a přejeď prstem po grafu"
+          @clear="cashflowScrub.clear()"
+        >
+          <template v-if="cashflowActive">
+            <span class="font-bold">{{ cashflowActive.pt.label }} ({{ cashflowActive.pt.date }}):</span>
+            <span class="font-semibold">{{ preferences.displayMoney(cashflowActive.pt.balance) }}</span>
+            <span
+              v-if="cashflowActive.delta !== null && cashflowActive.delta !== 0"
+              class="font-semibold"
+              :class="cashflowActive.delta > 0 ? 'text-emerald-400 dark:text-emerald-600' : 'text-rose-400 dark:text-rose-600'"
+            >
+              {{ cashflowActive.delta > 0 ? '+' : '' }}{{ preferences.displayMoney(cashflowActive.delta) }}
+            </span>
+          </template>
+        </ChartReadout>
+
         <div class="relative w-full overflow-hidden">
-          <svg viewBox="0 0 800 180" class="h-32 sm:h-44 w-full overflow-visible">
+          <svg
+            viewBox="0 0 800 180"
+            class="h-32 w-full touch-pan-y select-none overflow-visible rounded-md outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:h-44"
+            role="group"
+            tabindex="0"
+            :aria-label="`Vývoj zůstatku, ${cashflowCount} bodů. Šipkami vyber bod, Escape zruší výběr.`"
+            v-on="cashflowScrub.handlers"
+          >
             <defs>
               <linearGradient id="cfGradient" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stop-color="#3b82f6" stop-opacity="0.25" />
@@ -432,15 +507,14 @@ function formatTxDate(dateStr: string) {
               </linearGradient>
             </defs>
 
-            <!-- Gridlines -->
-            <line x1="24" y1="24" x2="776" y2="24" stroke="currentColor" class="text-zinc-100 dark:text-zinc-800" stroke-dasharray="3 3" />
-            <line x1="24" y1="90" x2="776" y2="90" stroke="currentColor" class="text-zinc-100 dark:text-zinc-800" stroke-dasharray="3 3" />
-            <line x1="24" y1="156" x2="776" y2="156" stroke="currentColor" class="text-zinc-100 dark:text-zinc-800" stroke-dasharray="3 3" />
+            <!-- Whole plot area is the hit target, not just the dots -->
+            <rect x="0" y="0" width="800" height="180" fill="transparent" />
 
-            <!-- Gradient Area -->
-            <path :d="cashflowAreaPath" fill="url(#cfGradient)" />
+            <line x1="24" y1="24" x2="776" y2="24" stroke="currentColor" class="pointer-events-none text-zinc-100 dark:text-zinc-800" stroke-dasharray="3 3" />
+            <line x1="24" y1="90" x2="776" y2="90" stroke="currentColor" class="pointer-events-none text-zinc-100 dark:text-zinc-800" stroke-dasharray="3 3" />
+            <line x1="24" y1="156" x2="776" y2="156" stroke="currentColor" class="pointer-events-none text-zinc-100 dark:text-zinc-800" stroke-dasharray="3 3" />
 
-            <!-- Main Line -->
+            <path :d="cashflowAreaPath" fill="url(#cfGradient)" class="pointer-events-none" />
             <path
               :d="cashflowPath"
               fill="none"
@@ -448,71 +522,31 @@ function formatTxDate(dateStr: string) {
               stroke-width="2.5"
               stroke-linecap="round"
               stroke-linejoin="round"
+              class="pointer-events-none"
             />
 
-            <!-- Data Point Circles with stable hitbox and active indicator -->
-            <g
-              v-for="(p, i) in cashflowPoints"
-              :key="p.pt.date || i"
-              class="cursor-pointer"
-              @mouseenter="hoveredCashflow = { date: p.pt.date, balance: p.pt.balance, label: p.pt.label }"
-              @mouseleave="hoveredCashflow = null"
-              @click="hoveredCashflow = hoveredCashflow?.date === p.pt.date ? null : { date: p.pt.date, balance: p.pt.balance, label: p.pt.label }"
-            >
-              <!-- Vertical dashed indicator when active -->
-              <line
-                v-if="hoveredCashflow?.date === p.pt.date"
-                :x1="p.x"
-                y1="16"
-                :x2="p.x"
-                y2="164"
-                stroke="#3b82f6"
-                stroke-width="1.5"
-                stroke-dasharray="3 3"
-                class="pointer-events-none opacity-40 dark:opacity-60"
-              />
-
-              <!-- Outer glow halo when active -->
+            <!-- Resting dots only while sparse; dense series would turn into a bead chain -->
+            <template v-if="cashflowCount <= 31">
               <circle
-                v-if="hoveredCashflow?.date === p.pt.date"
+                v-for="(p, i) in cashflowPoints"
+                :key="p.pt.date || i"
                 :cx="p.x"
                 :cy="p.y"
-                r="10"
-                class="pointer-events-none fill-blue-500/20 dark:fill-blue-400/25"
+                r="4"
+                class="pointer-events-none fill-white stroke-blue-600 stroke-2 dark:fill-zinc-900"
               />
+            </template>
 
-              <!-- Visible circle (radius changes without transform or coordinate displacement) -->
-              <circle
-                :cx="p.x"
-                :cy="p.y"
-                :r="hoveredCashflow?.date === p.pt.date ? 6 : 4"
-                class="pointer-events-none transition-all duration-150"
-                :class="
-                  hoveredCashflow?.date === p.pt.date
-                    ? 'fill-blue-600 stroke-white stroke-2 dark:stroke-zinc-900'
-                    : 'fill-white stroke-blue-600 stroke-2 dark:fill-zinc-900'
-                "
-              />
-
-              <!-- Transparent hit target with generous radius that never shifts -->
-              <circle
-                :cx="p.x"
-                :cy="p.y"
-                r="14"
-                fill="transparent"
-              />
+            <g v-if="cashflowActive" class="pointer-events-none">
+              <line :x1="cashflowActive.x" y1="16" :x2="cashflowActive.x" y2="164" stroke="#3b82f6" stroke-width="1.5" stroke-dasharray="3 3" class="opacity-60" />
+              <circle :cx="cashflowActive.x" :cy="cashflowActive.y" r="11" class="fill-blue-500/20 dark:fill-blue-400/25" />
+              <circle :cx="cashflowActive.x" :cy="cashflowActive.y" r="6" class="fill-blue-600 stroke-white stroke-2 dark:stroke-zinc-900" />
             </g>
           </svg>
         </div>
 
-        <!-- Axis Footers -->
-        <div class="mt-2 flex min-h-[22px] items-center justify-between gap-1 text-[11px] text-zinc-400">
+        <div class="mt-2 flex items-center justify-between gap-1 text-[11px] text-zinc-400">
           <span class="shrink-0">min {{ preferences.displayMoney(report?.min_cashflow ?? 0) }}</span>
-          <div class="flex-1 px-2 text-center">
-            <span v-if="hoveredCashflow" class="inline-block rounded bg-blue-50 px-2 py-0.5 font-semibold text-blue-600 dark:bg-blue-950/60 dark:text-blue-400">
-              {{ hoveredCashflow.label }} ({{ hoveredCashflow.date }}): {{ preferences.displayMoney(hoveredCashflow.balance) }}
-            </span>
-          </div>
           <span class="shrink-0">max {{ preferences.displayMoney(report?.max_cashflow ?? 0) }}</span>
         </div>
       </div>
@@ -715,25 +749,43 @@ function formatTxDate(dateStr: string) {
           </div>
         </div>
 
-        <div class="mt-5 flex h-36 items-end justify-between gap-1 border-b border-zinc-100 px-1 pb-2 sm:h-40 sm:gap-2 sm:px-2 dark:border-zinc-800">
-          <div
-            v-for="w in report?.weekday_averages"
-            :key="w.day"
-            class="group flex h-full flex-1 cursor-pointer flex-col items-center justify-end"
-            @click="selectedWeekday = selectedWeekday === w.day ? null : w.day"
+        <div class="mt-4">
+          <ChartReadout
+            :active="!!weekdayActive"
+            :pinned="weekdayScrub.pinned.value"
+            hint="Klepni na den pro detail"
+            @clear="weekdayScrub.clear()"
           >
-            <span
-              class="text-[9px] font-medium text-zinc-400 transition sm:text-[10px]"
-              :class="selectedWeekday === w.day ? 'opacity-100 font-bold text-zinc-900 dark:text-white' : 'opacity-0 group-hover:opacity-100'"
-            >
-              {{ preferences.displayMoney(w.amount) }}
-            </span>
+            <template v-if="weekdayActive">
+              <span class="font-bold">{{ weekdayActive.day }}:</span>
+              <span class="font-semibold">{{ preferences.displayMoney(weekdayActive.amount) }}</span>
+              <span class="opacity-70">průměrně</span>
+            </template>
+          </ChartReadout>
+          <div
+            class="flex h-36 touch-pan-y select-none items-end justify-between gap-1 rounded-md border-b border-zinc-100 px-1 pb-2 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:h-40 sm:gap-2 sm:px-2 dark:border-zinc-800"
+            role="group"
+            tabindex="0"
+            aria-label="Průměrná útrata podle dne v týdnu. Šipkami vyber den, Escape zruší výběr."
+            v-on="weekdayScrub.handlers"
+          >
             <div
-              class="w-full max-w-6 rounded-t-lg transition-all sm:max-w-7"
-              :style="{ height: `${Math.max(6, Math.round((w.amount / maxWeekdayVal) * 80))}%` }"
-              :class="w.amount === maxWeekdayVal && w.amount > 0 ? 'bg-blue-600 shadow-sm shadow-blue-500/25 dark:bg-blue-500' : 'bg-blue-100 dark:bg-blue-950/60'"
-            />
-            <span class="mt-2 text-xs font-medium text-zinc-600 dark:text-zinc-300">{{ w.day }}</span>
+              v-for="(w, i) in report?.weekday_averages"
+              :key="w.day"
+              class="pointer-events-none flex h-full flex-1 flex-col items-center justify-end rounded-md transition-colors"
+              :class="weekdayScrub.active.value === i ? 'bg-zinc-100 dark:bg-zinc-800' : ''"
+            >
+              <div
+                class="w-full max-w-6 rounded-t-lg transition-all sm:max-w-7"
+                :style="{ height: `${Math.max(6, Math.round((w.amount / maxWeekdayVal) * 80))}%` }"
+                :class="
+                  weekdayScrub.active.value === i || (weekdayScrub.active.value === null && w.amount === maxWeekdayVal && w.amount > 0)
+                    ? 'bg-blue-600 shadow-sm shadow-blue-500/25 dark:bg-blue-500'
+                    : 'bg-blue-100 dark:bg-blue-950/60'
+                "
+              />
+              <span class="mt-2 text-xs font-medium" :class="weekdayScrub.active.value === i ? 'font-bold text-zinc-900 dark:text-white' : 'text-zinc-600 dark:text-zinc-300'">{{ w.day }}</span>
+            </div>
           </div>
         </div>
       </section>
@@ -747,24 +799,37 @@ function formatTxDate(dateStr: string) {
           </div>
         </div>
 
-        <div v-if="report?.weekly_expenses?.length" class="mt-5 overflow-x-auto pb-1 -mx-2 px-2 sm:mx-0 sm:px-0">
+        <div v-if="report?.weekly_expenses?.length" class="mt-4">
+          <ChartReadout
+            :active="!!weeklyActive"
+            :pinned="weeklyScrub.pinned.value"
+            hint="Klepni na týden pro detail"
+            @clear="weeklyScrub.clear()"
+          >
+            <template v-if="weeklyActive">
+              <span class="font-bold">{{ weeklyActive.week }}:</span>
+              <span class="font-semibold">{{ preferences.displayMoney(weeklyActive.amount) }}</span>
+            </template>
+          </ChartReadout>
           <div
-            class="flex h-36 items-end justify-around gap-2 border-b border-zinc-100 pb-2 sm:h-40 sm:gap-3 dark:border-zinc-800"
-            :style="{ minWidth: report.weekly_expenses.length > 5 ? `${report.weekly_expenses.length * 60}px` : '100%' }"
+            class="flex h-36 touch-pan-y select-none items-end justify-around gap-2 rounded-md border-b border-zinc-100 pb-2 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:h-40 sm:gap-3 dark:border-zinc-800"
+            role="group"
+            tabindex="0"
+            aria-label="Týdenní výdaje. Šipkami vyber týden, Escape zruší výběr."
+            v-on="weeklyScrub.handlers"
           >
             <div
-              v-for="wk in report.weekly_expenses"
+              v-for="(wk, i) in report.weekly_expenses"
               :key="wk.week"
-              class="group flex h-full flex-1 flex-col items-center justify-end"
+              class="pointer-events-none flex h-full min-w-0 flex-1 flex-col items-center justify-end rounded-md transition-colors"
+              :class="weeklyScrub.active.value === i ? 'bg-zinc-100 dark:bg-zinc-800' : ''"
             >
-              <span class="text-[9px] text-zinc-400 opacity-0 transition group-hover:opacity-100 sm:text-[10px]">
-                {{ preferences.displayMoney(wk.amount) }}
-              </span>
               <div
                 class="w-full max-w-8 rounded-t-lg bg-indigo-500 transition-all dark:bg-indigo-600 sm:max-w-10"
+                :class="weeklyScrub.active.value === i ? 'brightness-110' : weeklyScrub.active.value !== null ? 'opacity-60' : ''"
                 :style="{ height: `${Math.max(6, Math.round((wk.amount / maxWeeklyVal) * 80))}%` }"
               />
-              <span class="mt-2 truncate text-[10px] font-medium text-zinc-500 dark:text-zinc-400 sm:text-[11px]">
+              <span class="mt-2 w-full truncate text-center text-[10px] font-medium text-zinc-500 dark:text-zinc-400 sm:text-[11px]" :class="weeklyScrub.active.value === i ? '!font-bold !text-zinc-900 dark:!text-white' : ''">
                 {{ wk.week }}
               </span>
             </div>
