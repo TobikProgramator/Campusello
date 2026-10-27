@@ -12,6 +12,7 @@
   -moz-osx-font-smoothing: grayscale;
 }
 
+html.dark { background: #09090b; color: #f4f4f5; color-scheme: dark; }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
 body { margin: 0; min-width: 320px; min-height: 100vh; min-height: 100dvh; overflow-x: hidden; }

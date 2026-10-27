@@ -17,6 +17,7 @@ export const usePreferencesStore = defineStore('preferences', () => {
   watch(darkMode, (value) => {
     localStorage.setItem('darkMode', String(value))
     document.documentElement.classList.toggle('dark', value)
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', value ? '#09090b' : '#fafafa')
   }, { immediate: true })
 
   watch(currency, (value) => {
