@@ -80,6 +80,8 @@ class User(Base):
     study_program: Mapped[str] = mapped_column(String(160), default="")
     avatar_url: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     expected_income: Mapped[int] = mapped_column(Integer, default=0)
+    # True once the user has their own copies of the default categories
+    categories_seeded: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class SavingsGoal(Base):

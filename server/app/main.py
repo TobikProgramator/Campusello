@@ -79,7 +79,7 @@ from .schemas import (
     VapidPublicKeyOut,
     PushTestResponse,
 )
-from .seed import seed_categories, seed_user_defaults
+from .seed import adopt_default_categories_for_all, seed_categories, seed_user_defaults
 
 def migrate_legacy_columns() -> None:
     inspector = inspect(engine)
@@ -144,21 +144,21 @@ def migrate_legacy_columns() -> None:
                     text("ALTER TABLE categories ADD COLUMN user_id INTEGER REFERENCES users(id)")
                 )
             connection.execute(
-                text("UPDATE categories SET is_fixed = 1 WHERE name IN ('Nájem / Kolej', 'Lítačka (MHD)', 'ISIC & Školní pomůcky', 'Paušál & Předplatné')")
+                text("UPDATE categories SET is_fixed = 1 WHERE user_id IS NULL AND name IN ('Nájem / Kolej', 'Lítačka (MHD)', 'ISIC & Školní pomůcky', 'Paušál & Předplatné')")
             )
             connection.execute(text("""
                 UPDATE recurring_bills SET category_id = (
-                    SELECT id FROM categories WHERE categories.name = 'Nájem / Kolej'
+                    SELECT id FROM categories WHERE categories.name = 'Nájem / Kolej' AND categories.user_id IS NULL
                 ) WHERE (name LIKE '%Nájem%' OR name LIKE '%Kolej%') AND category_id IS NULL
             """))
             connection.execute(text("""
                 UPDATE recurring_bills SET category_id = (
-                    SELECT id FROM categories WHERE categories.name = 'Lítačka (MHD)'
+                    SELECT id FROM categories WHERE categories.name = 'Lítačka (MHD)' AND categories.user_id IS NULL
                 ) WHERE name LIKE '%Lítačka%' AND category_id IS NULL
             """))
             connection.execute(text("""
                 UPDATE recurring_bills SET category_id = (
-                    SELECT id FROM categories WHERE categories.name = 'Paušál & Předplatné'
+                    SELECT id FROM categories WHERE categories.name = 'Paušál & Předplatné' AND categories.user_id IS NULL
                 ) WHERE (name LIKE '%Spotify%' OR name LIKE '%Paušál%') AND category_id IS NULL
             """))
         user_columns = {column["name"] for column in inspector.get_columns("users")}
@@ -202,7 +202,11 @@ def migrate_legacy_columns() -> None:
                 text("ALTER TABLE users ADD COLUMN expected_income INTEGER NOT NULL DEFAULT 0")
             )
             user_columns.add("expected_income")
-
+        if "categories_seeded" not in user_columns:
+            connection.execute(
+                text("ALTER TABLE users ADD COLUMN categories_seeded BOOLEAN NOT NULL DEFAULT 0")
+            )
+            user_columns.add("categories_seeded")
 
         # Create wallets table if missing and seed default wallets
         try:
@@ -240,6 +244,7 @@ migrate_legacy_columns()
 Base.metadata.create_all(bind=engine)
 with SessionLocal() as startup_db:
     seed_categories(startup_db)
+    adopt_default_categories_for_all(startup_db)
 
 app = FastAPI(title="Campusello API", version="1.0.0")
 cors_origins_env = os.getenv("CORS_ORIGINS", "*").strip()
@@ -296,6 +301,15 @@ def is_email_allowed(email: str) -> bool:
         return True
     allowed = {item.strip().lower() for item in raw.split(",") if item.strip()}
     return email.strip().lower() in allowed
+
+
+def get_owned_category(db: Session, user: User, category_id: Optional[int]) -> Optional[Category]:
+    if category_id is None:
+        return None
+    category = db.get(Category, category_id)
+    if category is None or category.user_id != user.id:
+        return None
+    return category
 
 
 def load_transaction(db: Session, transaction_id: int, user_id: int) -> Transaction:
@@ -649,7 +663,7 @@ def delete_account(
 def list_categories(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     return db.scalars(
         select(Category)
-        .where(or_(Category.user_id.is_(None), Category.user_id == user.id))
+        .where(Category.user_id == user.id)
         .order_by(Category.kind, Category.name)
     ).all()
 
@@ -662,10 +676,7 @@ def create_category(
 ):
     name = payload.name.strip()
     existing = db.scalar(
-        select(Category).where(
-            Category.name == name,
-            or_(Category.user_id.is_(None), Category.user_id == user.id),
-        )
+        select(Category).where(Category.name == name, Category.user_id == user.id)
     )
     if existing:
         return existing
@@ -689,8 +700,8 @@ def update_category(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    category = db.get(Category, category_id)
-    if category is None or (category.user_id is not None and category.user_id != user.id):
+    category = get_owned_category(db, user, category_id)
+    if category is None:
         raise HTTPException(status_code=404, detail="Kategorie nebyla nalezena.")
     category.name = payload.name.strip()
     if payload.color:
@@ -708,14 +719,17 @@ def delete_category(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    category = db.get(Category, category_id)
-    if category is None or (category.user_id is not None and category.user_id != user.id):
+    category = get_owned_category(db, user, category_id)
+    if category is None:
         raise HTTPException(status_code=404, detail="Kategorie nebyla nalezena.")
     tx_count = db.scalar(
         select(func.count(Transaction.id)).where(Transaction.category_id == category_id)
     )
     if tx_count and tx_count > 0:
         raise HTTPException(status_code=400, detail="Kategorii nelze smazat, protože obsahuje transakce.")
+    # SQLite does not enforce the FK actions, so apply them here: the budget goes, bills keep running uncategorised
+    db.execute(delete(BudgetLimit).where(BudgetLimit.category_id == category.id))
+    db.execute(update(RecurringBill).where(RecurringBill.category_id == category.id).values(category_id=None))
     db.delete(category)
     db.commit()
     return Response(status_code=204)
@@ -892,7 +906,7 @@ def create_transaction(
     user: User = Depends(get_current_user),
     device_id: Optional[str] = Depends(get_device_id),
 ):
-    category = db.get(Category, payload.category_id)
+    category = get_owned_category(db, user, payload.category_id)
     if category is None:
         raise HTTPException(status_code=422, detail="Vybraná kategorie neexistuje.")
     if category.kind != payload.kind:
@@ -960,7 +974,7 @@ def update_transaction(
     )
     if transaction is None:
         raise HTTPException(status_code=404, detail="Transakce nebyla nalezena.")
-    category = db.get(Category, payload.category_id)
+    category = get_owned_category(db, user, payload.category_id)
     if category is None:
         raise HTTPException(status_code=422, detail="Vybraná kategorie neexistuje.")
     if category.kind != payload.kind:
@@ -1131,7 +1145,7 @@ def create_budget(
     user: User = Depends(get_current_user),
     device_id: Optional[str] = Depends(get_device_id),
 ):
-    category = db.get(Category, payload.category_id)
+    category = get_owned_category(db, user, payload.category_id)
     if category is None or category.kind != "expense":
         raise HTTPException(status_code=404, detail="Výdajová kategorie nebyla nalezena.")
     budget = db.scalar(
@@ -1163,7 +1177,7 @@ def update_budget(
     user: User = Depends(get_current_user),
     device_id: Optional[str] = Depends(get_device_id),
 ):
-    category = db.get(Category, category_id)
+    category = get_owned_category(db, user, category_id)
     if category is None or category.kind != "expense":
         raise HTTPException(status_code=404, detail="Výdajová kategorie nebyla nalezena.")
     budget = db.scalar(
@@ -1283,6 +1297,8 @@ def create_bill(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    if payload.category_id is not None and get_owned_category(db, user, payload.category_id) is None:
+        raise HTTPException(status_code=422, detail="Vybraná kategorie neexistuje.")
     bill = RecurringBill(**payload.model_dump(), user_id=user.id)
     db.add(bill)
     db.commit()
@@ -1310,6 +1326,8 @@ def replace_bill(
     )
     if bill is None:
         raise HTTPException(status_code=404, detail="Pravidelná položka nebyla nalezena.")
+    if payload.category_id is not None and get_owned_category(db, user, payload.category_id) is None:
+        raise HTTPException(status_code=422, detail="Vybraná kategorie neexistuje.")
     for field, value in payload.model_dump().items():
         setattr(bill, field, value)
     db.commit()
@@ -1362,7 +1380,7 @@ def update_bill_payment(
             fallback_cat = db.scalars(
                 select(Category).where(
                     Category.kind == bill.kind,
-                    or_(Category.user_id == user.id, Category.user_id.is_(None)),
+                    Category.user_id == user.id,
                 )
             ).first()
             cat_id = fallback_cat.id if fallback_cat else None
@@ -1952,7 +1970,7 @@ def check_and_send_budget_and_daily_limit_push(
         if not budget and category:
             similar_cats = db.scalars(
                 select(Category).where(
-                    or_(Category.user_id == user.id, Category.user_id.is_(None)),
+                    Category.user_id == user.id,
                     Category.kind == "expense",
                 )
             ).all()
