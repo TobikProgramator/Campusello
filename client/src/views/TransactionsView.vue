@@ -23,11 +23,11 @@ function filters() {
   }
 }
 
-async function refresh() {
+async function refresh(stale = false) {
   await store.loadTransactions({
     ...filters(),
     limit: 50,
-  })
+  }, false, stale)
 }
 
 async function loadMore() {
@@ -36,9 +36,9 @@ async function loadMore() {
 
 watch([search, kind, categoryId, payment], () => {
   clearTimeout(timer)
-  timer = setTimeout(() => void refresh(), 250)
+  timer = setTimeout(() => void refresh(true), 250)
 })
-onMounted(() => { void Promise.all([refresh(), store.loadDashboard()]) })
+onMounted(() => { void Promise.all([refresh(true), store.loadDashboard(true)]) })
 
 async function remove(id: number) {
   if (window.confirm('Opravdu chceš tuto transakci smazat?')) {

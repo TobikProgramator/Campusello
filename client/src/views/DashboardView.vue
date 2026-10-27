@@ -17,6 +17,7 @@ import { useTransactionsStore } from '../stores/transactions'
 import { usePreferencesStore } from '../stores/preferences'
 import { getRandomStudentTip, type StudentTip } from '../constants/studentTips'
 import { budgetApi } from '../services/api'
+import { swr } from '../services/cache'
 import WalletModal from '../components/WalletModal.vue'
 import ExpectedIncomeModal from '../components/ExpectedIncomeModal.vue'
 import SavingsGoalModal from '../components/SavingsGoalModal.vue'
@@ -96,28 +97,28 @@ function formatTxDate(dateStr: string) {
   }
 }
 
-async function loadBudgets() {
+async function loadBudgets(stale = false) {
   try {
-    budgets.value = await budgetApi.budgets()
+    await swr('budgets', () => budgetApi.budgets(), (d) => { budgets.value = d }, stale)
   } catch {
     // silently catch or use fallback
   }
 }
 
-async function loadGoals() {
+async function loadGoals(stale = false) {
   try {
-    savingsGoals.value = await budgetApi.savingsGoals()
+    await swr('savingsGoals', () => budgetApi.savingsGoals(), (d) => { savingsGoals.value = d }, stale)
   } catch {
     // silently catch
   }
 }
 
-async function loadAll() {
-  await Promise.all([store.loadDashboard(), loadBudgets(), loadGoals()])
+async function loadAll(stale = false) {
+  await Promise.all([store.loadDashboard(stale), loadBudgets(stale), loadGoals(stale)])
 }
 
 onMounted(() => {
-  void loadAll()
+  void loadAll(true)
 })
 
 async function removeTx(id: number) {

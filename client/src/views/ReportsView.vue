@@ -16,6 +16,7 @@ import {
   Wallet,
 } from 'lucide-vue-next'
 import { budgetApi } from '../services/api'
+import { hasCached, swr } from '../services/cache'
 import { usePreferencesStore } from '../stores/preferences'
 import type { ReportData, StatsPeriod } from '../types/budget'
 
@@ -46,11 +47,13 @@ function formatIso(d: Date) {
 }
 
 async function loadData() {
-  loading.value = true
+  const iso = formatIso(currentDate.value)
+  const key = `report:${period.value}:${iso}`
+  // Painted from cache: refresh quietly instead of blanking the page with a spinner
+  loading.value = !hasCached(key)
   error.value = ''
   try {
-    const iso = formatIso(currentDate.value)
-    report.value = await budgetApi.report(period.value, iso)
+    await swr(key, () => budgetApi.report(period.value, iso), (d) => { report.value = d })
   } catch {
     error.value = 'Statistiky se nepodařilo načíst.'
   } finally {

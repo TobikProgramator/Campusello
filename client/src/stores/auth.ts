@@ -67,13 +67,18 @@ export const useAuthStore = defineStore('auth', () => {
     if (initialized.value) return
     initialized.value = true
     if (!token.value) return
-    try {
-      user.value = await budgetApi.currentUser()
-    } catch {
-      setToken(null)
-      user.value = null
-      clearAccountData()
-    }
+    // Don't hold the first paint hostage to this round trip: validate in the background and
+    // only sign out when the server actually rejects the token (not on a network hiccup).
+    budgetApi
+      .currentUser()
+      .then((current) => { user.value = current })
+      .catch((err) => {
+        if (err?.response?.status !== 401) return
+        setToken(null)
+        user.value = null
+        clearAccountData()
+        window.location.replace('/prihlaseni')
+      })
   }
 
   async function loginWithGoogle(credential: string) {

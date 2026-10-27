@@ -12,6 +12,7 @@ import {
   WalletCards,
 } from 'lucide-vue-next'
 import { budgetApi } from '../services/api'
+import { swr } from '../services/cache'
 import RecurringBillModal from '../components/RecurringBillModal.vue'
 import BudgetModal from '../components/BudgetModal.vue'
 import CategoryModal from '../components/CategoryModal.vue'
@@ -83,16 +84,13 @@ function isPaid(bill: RecurringBill) {
   return paid.getFullYear() === now.getFullYear() && paid.getMonth() === now.getMonth()
 }
 
-async function load() {
+async function load(stale = false) {
   try {
-    const [fetchedBudgets, fetchedBills, fetchedCategories] = await Promise.all([
-      budgetApi.budgets(),
-      budgetApi.recurringBills(),
-      budgetApi.categories(),
+    await Promise.all([
+      swr('budgets', () => budgetApi.budgets(), (d) => { budgets.value = d }, stale),
+      swr('recurringBills', () => budgetApi.recurringBills(), (d) => { bills.value = d }, stale),
+      swr('categories', () => budgetApi.categories(), (d) => { categories.value = d }, stale),
     ])
-    budgets.value = fetchedBudgets
-    bills.value = fetchedBills
-    categories.value = fetchedCategories
     void budgetApi.checkRecurringBillsPush().catch(() => {})
   } catch {
     error.value = 'Data se nepodařilo načíst. Zkontroluj připojení k serveru.'
@@ -179,7 +177,7 @@ async function deleteBill(bill: RecurringBill) {
 }
 
 onMounted(() => {
-  void load()
+  void load(true)
 })
 </script>
 

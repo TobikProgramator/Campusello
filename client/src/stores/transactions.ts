@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { budgetApi } from '../services/api'
+import { clearCache, swr } from '../services/cache'
 import type { Category, DailyBudget, Summary, Transaction, TransactionDraft, WalletBalances } from '../types/budget'
 
 export const useTransactionsStore = defineStore('transactions', () => {
@@ -12,18 +13,15 @@ export const useTransactionsStore = defineStore('transactions', () => {
   const loading = ref(false)
   const error = ref('')
 
-  async function loadDashboard() {
+  async function loadDashboard(stale = false) {
     loading.value = true
     error.value = ''
     try {
-      const [nextSummary, nextDailyBudget, nextCategories] = await Promise.all([
-        budgetApi.summary(),
-        budgetApi.dailyBudget(),
-        budgetApi.categories(),
+      await Promise.all([
+        swr('summary', () => budgetApi.summary(), (d) => { summary.value = d }, stale),
+        swr('dailyBudget', () => budgetApi.dailyBudget(), (d) => { dailyBudget.value = d }, stale),
+        swr('categories', () => budgetApi.categories(), (d) => { categories.value = d }, stale),
       ])
-      summary.value = nextSummary
-      dailyBudget.value = nextDailyBudget
-      categories.value = nextCategories
     } catch {
       error.value = 'Data se nepodařilo načíst. Zkontroluj, že běží server.'
     } finally {
@@ -34,14 +32,23 @@ export const useTransactionsStore = defineStore('transactions', () => {
   async function loadTransactions(
     params: Record<string, string | number | undefined> = {},
     append = false,
+    stale = false,
   ) {
     loading.value = true
     error.value = ''
     try {
       const limit = Number(params.limit ?? 50)
-      const result = await budgetApi.transactions({ limit, ...params })
-      transactions.value = append ? [...transactions.value, ...result] : result
-      hasMoreTransactions.value = result.length === limit
+      const query = { limit, ...params }
+      if (append) {
+        const result = await budgetApi.transactions(query)
+        transactions.value = [...transactions.value, ...result]
+        hasMoreTransactions.value = result.length === limit
+      } else {
+        await swr(`transactions:${JSON.stringify(query)}`, () => budgetApi.transactions(query), (result) => {
+          transactions.value = result
+          hasMoreTransactions.value = result.length === limit
+        }, stale)
+      }
     } catch {
       error.value = 'Transakce se nepodařilo načíst.'
     } finally {
@@ -71,6 +78,7 @@ export const useTransactionsStore = defineStore('transactions', () => {
   }
 
   function clear() {
+    clearCache()
     summary.value = null
     dailyBudget.value = null
     transactions.value = []
