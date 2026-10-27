@@ -109,7 +109,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <main class="flex min-h-screen items-center justify-center bg-[#fafafa] px-5 py-10 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
+  <main class="flex min-h-screen items-center justify-center bg-[#fafafa] px-5 py-10 pt-[max(2.5rem,env(safe-area-inset-top))] text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
     <section class="w-full max-w-md">
       <RouterLink to="/" class="mb-8 flex items-center justify-center gap-3">
         <CampuselloLogo :size="44" show-text />
