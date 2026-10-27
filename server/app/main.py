@@ -5,6 +5,7 @@ import io
 import json
 import math
 import os
+import sqlite3
 import warnings
 from calendar import monthrange
 from datetime import date, datetime, timedelta, timezone as dt_timezone
@@ -242,8 +243,29 @@ SavingsGoal.__table__.create(bind=engine, checkfirst=True)
 Wallet.__table__.create(bind=engine, checkfirst=True)
 migrate_legacy_columns()
 Base.metadata.create_all(bind=engine)
+def backup_database_before_category_migration(db: Session) -> None:
+    """One-off copy of the SQLite file, taken only while some user still waits for their own categories."""
+    if engine.url.get_backend_name() != "sqlite" or not engine.url.database:
+        return
+    if db.scalar(select(User.id).where(User.categories_seeded.is_(False)).limit(1)) is None:
+        return
+    target = f"{engine.url.database}.pre-categories-{datetime.now():%Y%m%d-%H%M%S}.bak"
+    try:
+        source, copy = sqlite3.connect(engine.url.database), sqlite3.connect(target)
+        try:
+            source.backup(copy)
+        finally:
+            copy.close()
+            source.close()
+        print(f"[Startup] Database backed up to {target} before the category migration")
+    except Exception as e:
+        # The migration is idempotent and tested; a failed safety copy should not keep the API down
+        print(f"[Startup] Database backup before the category migration failed: {e}")
+
+
 with SessionLocal() as startup_db:
     seed_categories(startup_db)
+    backup_database_before_category_migration(startup_db)
     adopt_default_categories_for_all(startup_db)
 
 app = FastAPI(title="Campusello API", version="1.0.0")
