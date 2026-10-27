@@ -100,7 +100,7 @@ onMounted(async () => {
     </aside>
 
     <div class="md:pl-[244px]">
-      <header class="sticky top-0 z-10 border-b pt-[env(safe-area-inset-top)] border-zinc-200/70 bg-[#fafafa] px-3.5 dark:border-zinc-800 dark:bg-zinc-950 sm:px-6 md:bg-[#fafafa]/85 md:backdrop-blur-xl md:dark:bg-zinc-950/85 md:px-10">
+      <header class="sticky top-0 z-10 border-b pt-[calc(env(safe-area-inset-top)+0.75rem)] md:pt-[env(safe-area-inset-top)] border-zinc-200/70 bg-[#fafafa] px-3.5 dark:border-zinc-800 dark:bg-zinc-950 sm:px-6 md:bg-[#fafafa]/85 md:backdrop-blur-xl md:dark:bg-zinc-950/85 md:px-10">
         <div class="mx-auto flex h-14 max-w-[1160px] items-center justify-between sm:h-[68px]">
           <RouterLink to="/" class="sm:hidden" aria-label="Campusello"><CampuselloLogo :size="30" show-text /></RouterLink>
           <div class="hidden sm:block"><p class="text-[11px] text-zinc-400">Osobní finance <span class="px-1">/</span> <span class="text-zinc-600 dark:text-zinc-300">{{ title }}</span></p><h1 class="mt-0.5 text-[15px] font-semibold tracking-tight">{{ title }}</h1></div>
