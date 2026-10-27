@@ -4,7 +4,7 @@ import ProfileEditor from '../components/ProfileEditor.vue'
 
 <template>
   <div class="max-w-3xl space-y-6">
-    <p class="text-sm text-zinc-500">Změň svoje osobní a studijní údaje.</p>
+    <p class="text-sm text-zinc-500 dark:text-zinc-400">Změň svoje osobní a studijní údaje.</p>
     <ProfileEditor />
   </div>
 </template>

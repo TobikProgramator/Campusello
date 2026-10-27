@@ -18,7 +18,7 @@ const router = createRouter({
       component: AppLayout,
       meta: { requiresAuth: true },
       children: [
-        { path: '', name: 'dashboard', component: DashboardView, meta: { title: 'Dashboard' } },
+        { path: '', name: 'dashboard', component: DashboardView, meta: { title: 'Domů' } },
         { path: 'transakce', name: 'transactions', component: TransactionsView, meta: { title: 'Transakce' } },
         { path: 'rozpocty', name: 'budgets', component: BudgetsView, meta: { title: 'Rozpočty' } },
         { path: 'prehledy', name: 'reports', component: ReportsView, meta: { title: 'Přehledy' } },
@@ -36,6 +36,10 @@ router.beforeEach(async (to) => {
     return { name: 'auth', query: { next: to.fullPath } }
   }
   if (to.meta.guestOnly && auth.authenticated) return { name: 'dashboard' }
+})
+
+router.afterEach((to) => {
+  document.title = to.meta.title ? `${String(to.meta.title)} · Campusello` : 'Campusello'
 })
 
 export default router

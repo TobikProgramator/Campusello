@@ -5,10 +5,10 @@ import {
   ArrowRight,
   ArrowUpRight,
   CircleHelp,
-  CirclePlus,
   CreditCard,
   Pencil,
   Plus,
+  RotateCw,
   Target,
   Trash2,
   Wallet,
@@ -21,6 +21,9 @@ import { swr } from '../services/cache'
 import WalletModal from '../components/WalletModal.vue'
 import ExpectedIncomeModal from '../components/ExpectedIncomeModal.vue'
 import SavingsGoalModal from '../components/SavingsGoalModal.vue'
+import IconButton from '../components/IconButton.vue'
+import { confirmAction } from '../services/confirm'
+import { errorDetail, notifyError } from '../services/notices'
 import type { BudgetLimit, SavingsGoal, Wallet as WalletType } from '../types/budget'
 
 const emit = defineEmits<{ addTransaction: [] }>()
@@ -101,7 +104,7 @@ async function loadBudgets(stale = false) {
   try {
     await swr('budgets', () => budgetApi.budgets(), (d) => { budgets.value = d }, stale)
   } catch {
-    // silently catch or use fallback
+    notifyError('Denní rozpočty se nepodařilo načíst.', 'Zkontroluj připojení a zkus stránku obnovit.')
   }
 }
 
@@ -109,7 +112,7 @@ async function loadGoals(stale = false) {
   try {
     await swr('savingsGoals', () => budgetApi.savingsGoals(), (d) => { savingsGoals.value = d }, stale)
   } catch {
-    // silently catch
+    notifyError('Spořicí cíle se nepodařilo načíst.', 'Zkontroluj připojení a zkus stránku obnovit.')
   }
 }
 
@@ -121,10 +124,17 @@ onMounted(() => {
   void loadAll(true)
 })
 
-async function removeTx(id: number) {
-  if (window.confirm('Opravdu chceš tuto transakci smazat?')) {
-    await store.removeTransaction(id)
+async function removeTx(item: { id: number; note: string; category: { name: string } }) {
+  const confirmed = await confirmAction({
+    title: 'Smazat transakci?',
+    body: `„${item.note || item.category.name}“ zmizí z přehledů a zůstatek se přepočítá.`,
+  })
+  if (!confirmed) return
+  try {
+    await store.removeTransaction(item.id)
     await loadBudgets()
+  } catch (err) {
+    notifyError('Transakci se nepodařilo smazat.', errorDetail(err, 'Zkus to prosím znovu.'))
   }
 }
 
@@ -134,30 +144,20 @@ function openGoalModal(goal: SavingsGoal | null = null) {
 }
 
 async function deleteGoal(goal: SavingsGoal) {
-  if (!window.confirm(`Opravdu chceš smazat spořicí cíl „${goal.name}“?`)) return
+  const confirmed = await confirmAction({ title: 'Smazat spořicí cíl?', body: `Cíl „${goal.name}“ se odstraní z přehledu.` })
+  if (!confirmed) return
   try {
     await budgetApi.deleteSavingsGoal(goal.id)
     await loadGoals()
-  } catch {
-    // silently handle
+  } catch (err) {
+    notifyError('Spořicí cíl se nepodařilo smazat.', errorDetail(err, 'Zkus to prosím znovu.'))
   }
 }
 </script>
 
 <template>
   <div class="space-y-6">
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <h1 class="text-lg font-bold tracking-tight text-zinc-900 dark:text-white">Dashboard</h1>
-        <p class="mt-0.5 text-xs text-zinc-400">Přehled peněženek, denních limitů a rozpočtů.</p>
-      </div>
-      <button
-        class="hidden items-center gap-2 rounded-xl bg-blue-600 px-3.5 py-2 text-xs sm:inline-flex font-semibold text-white shadow-sm shadow-blue-500/25 transition hover:bg-blue-700 active:scale-95 dark:bg-blue-600 dark:hover:bg-blue-500"
-        @click="emit('addTransaction')"
-      >
-        <CirclePlus :size="15" /> Přidat transakci
-      </button>
-    </div>
+    <p class="text-sm text-zinc-500 dark:text-zinc-400">Přehled peněženek, denních limitů a rozpočtů.</p>
 
     <div
       v-if="store.error"
@@ -168,40 +168,35 @@ async function deleteGoal(goal: SavingsGoal) {
     </div>
 
     <!-- Studentský tip pro mobilní zařízení (na desktopu je v postranním panelu) -->
-    <div
-      class="flex md:hidden cursor-pointer items-start gap-3 rounded-2xl border border-blue-100 bg-blue-50/70 p-3.5 transition active:scale-[0.99] dark:border-blue-950/60 dark:bg-blue-950/30"
-      title="Klepnutím zobrazíš další tip"
+    <button
+      type="button"
+      class="flex w-full items-start gap-3 rounded-2xl border border-blue-100 bg-blue-50/70 p-3.5 text-left transition active:scale-[0.99] dark:border-blue-950/60 dark:bg-blue-950/30 md:hidden"
       @click="nextMobileTip"
     >
-      <span class="grid size-7 shrink-0 place-items-center rounded-lg bg-blue-100 text-blue-600 dark:bg-blue-900/40 dark:text-blue-400">
+      <span class="grid size-7 shrink-0 place-items-center rounded-lg bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-400">
         <CircleHelp :size="16" />
       </span>
-      <div class="min-w-0 flex-1">
-        <div class="flex items-center justify-between gap-1">
+      <span class="block min-w-0 flex-1">
+        <span class="flex items-center justify-between gap-1">
           <span class="text-xs font-semibold text-blue-900 dark:text-blue-300">Studentský tip</span>
-          <span v-if="mobileTip.tag" class="rounded bg-blue-100/90 px-1.5 py-0.5 text-[9px] font-semibold text-blue-700 dark:bg-blue-900/50 dark:text-blue-300">
+          <span v-if="mobileTip.tag" class="rounded bg-blue-100 px-1.5 py-0.5 text-xs font-semibold text-blue-800 dark:bg-blue-900/50 dark:text-blue-200">
             {{ mobileTip.tag }}
           </span>
-        </div>
-        <p class="mt-1 text-[11px] leading-relaxed text-blue-950/80 dark:text-blue-200/90">
-          {{ mobileTip.text }}
-        </p>
-        <div class="mt-1.5 flex items-center justify-end text-[10px] font-medium text-blue-600/75 dark:text-blue-400/75">
-          <span>Další tip ↻</span>
-        </div>
-      </div>
-    </div>
+        </span>
+        <span class="mt-1 block text-xs leading-relaxed text-blue-950 dark:text-blue-100" aria-live="polite">{{ mobileTip.text }}</span>
+        <span class="mt-1.5 flex items-center justify-end gap-1 text-xs font-medium text-blue-700 dark:text-blue-300">
+          Další tip <RotateCw :size="12" />
+        </span>
+      </span>
+    </button>
 
     <div class="grid gap-6 lg:grid-cols-2">
       <!-- 1. PENĚŽENKY · CELKOVÝ ZŮSTATEK -->
       <section class="card-surface p-5 sm:p-6">
         <div class="flex items-center justify-between">
-          <span class="section-badge">PENĚŽENKY · CELKOVÝ ZŮSTATEK</span>
-          <button
-            class="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2.5 py-1 text-xs font-semibold text-blue-600 transition hover:border-blue-300 hover:bg-blue-50 dark:border-zinc-700 dark:text-blue-400 dark:hover:bg-zinc-800"
-            @click="openAddWallet"
-          >
-            <Plus :size="13" /> Nová
+          <h2 class="section-badge">PENĚŽENKY · CELKOVÝ ZŮSTATEK</h2>
+          <button type="button" class="btn-add" aria-label="Nová peněženka" @click="openAddWallet">
+            <Plus :size="14" /> Nová
           </button>
         </div>
 
@@ -213,7 +208,7 @@ async function deleteGoal(goal: SavingsGoal) {
           <div
             v-for="w in (store.summary?.wallets?.length ? store.summary.wallets : defaultWallets)"
             :key="w.id ?? w.name"
-            class="group flex items-center justify-between px-3.5 py-2.5 transition hover:bg-zinc-100/60 dark:hover:bg-zinc-800/40"
+            class="flex items-center justify-between py-0.5 pl-3.5 pr-1 transition hover:bg-zinc-100/60 dark:hover:bg-zinc-800/40"
           >
             <div class="flex items-center gap-2.5">
               <span
@@ -225,7 +220,7 @@ async function deleteGoal(goal: SavingsGoal) {
               </span>
               <span
                 v-if="w.is_default"
-                class="rounded bg-blue-50 px-1 py-0.5 text-[9px] font-semibold text-blue-600 dark:bg-blue-950/50 dark:text-blue-400"
+                class="rounded bg-blue-50 px-1.5 py-0.5 text-xs font-semibold text-blue-700 dark:bg-blue-950/50 dark:text-blue-300"
               >
                 výchozí
               </span>
@@ -234,34 +229,26 @@ async function deleteGoal(goal: SavingsGoal) {
               <span class="text-xs font-semibold text-zinc-900 dark:text-white">
                 {{ preferences.displayMoney(w.balance) }}
               </span>
-              <button
-                class="rounded p-1 text-zinc-400 opacity-0 transition hover:text-zinc-800 group-hover:opacity-100 dark:hover:text-zinc-100"
-                :aria-label="`Upravit peněženku ${w.name}`"
-                @click="openEditWallet(w)"
-              >
-                <Pencil :size="12" />
-              </button>
+              <IconButton :label="`Upravit peněženku ${w.name}`" @click="openEditWallet(w)">
+                <Pencil :size="14" />
+              </IconButton>
             </div>
           </div>
         </div>
 
         <!-- Expected income quick row -->
-        <div class="mt-3 flex items-center justify-between border-t border-zinc-100 pt-2.5 text-[11px] text-zinc-500 dark:border-zinc-800/80 dark:text-zinc-400">
-          <span>Očekávaný příjem (do konce měsíce):</span>
-          <div class="flex items-center gap-1.5 font-medium text-zinc-700 dark:text-zinc-300">
+        <div class="mt-3 flex items-center justify-between gap-2 border-t border-zinc-100 pt-1.5 text-xs text-zinc-600 dark:border-zinc-800/80 dark:text-zinc-400">
+          <span>Očekávaný příjem do konce měsíce</span>
+          <div class="flex items-center gap-1 font-medium text-zinc-800 dark:text-zinc-200">
             <span>{{ preferences.displayMoney(store.dailyBudget?.expected_income ?? 0) }}</span>
-            <button
-              class="rounded p-0.5 text-zinc-400 transition hover:text-blue-600 dark:hover:text-blue-400"
-              aria-label="Upravit očekávané příjmy"
-              @click="expectedIncomeModalOpen = true"
-            >
-              <Pencil :size="11" />
-            </button>
+            <IconButton label="Upravit očekávané příjmy" @click="expectedIncomeModalOpen = true">
+              <Pencil :size="14" />
+            </IconButton>
           </div>
         </div>
 
-        <p class="mt-2 text-[11px] text-zinc-400">
-          Zůstatky nastavuješ ručně · propojení s bankou brzy (nikdy)
+        <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+          Zůstatky nastavuješ ručně.
         </p>
       </section>
 
@@ -270,20 +257,28 @@ async function deleteGoal(goal: SavingsGoal) {
         <div class="pointer-events-none absolute -right-8 -top-24 size-64 rounded-full border border-white/[0.12]"></div>
         <div class="pointer-events-none absolute -right-1 -top-16 size-48 rounded-full border border-white/[0.15]"></div>
 
-        <span class="text-[10px] font-semibold uppercase tracking-wider text-blue-200">
-          DENNÍ LIMIT NA ÚTRATU
-        </span>
+        <h2 class="text-[11px] font-semibold uppercase tracking-wider text-blue-100">
+          Denní limit na útratu
+        </h2>
 
         <p class="mt-2 text-3xl font-extrabold tracking-tight text-white sm:text-4xl">
           {{ preferences.displayMoney(store.dailyBudget?.daily_limit ?? 0) }}
         </p>
 
-        <p class="mt-2 text-xs leading-relaxed text-blue-100/90">
-          ({{ preferences.displayMoney(store.dailyBudget?.balance ?? 0) }} zůstatek −
-          {{ preferences.displayMoney(store.dailyBudget?.unpaid_fixed_expenses ?? 0) }} nezaplacené fixní +
-          {{ preferences.displayMoney(store.dailyBudget?.expected_income ?? 0) }} očekávané příjmy) /
-          {{ store.dailyBudget?.remaining_days ?? 1 }} dní
+        <p class="relative mt-2 text-sm text-blue-50">
+          Tolik můžeš denně utratit, aby ti peníze vydržely do konce měsíce ({{ store.dailyBudget?.remaining_days ?? 1 }} dní).
         </p>
+        <details class="relative mt-1 text-xs text-blue-50">
+          <summary class="inline-flex min-h-11 cursor-pointer list-none items-center font-semibold text-white underline decoration-white/50 underline-offset-2 fine:min-h-8 [&::-webkit-details-marker]:hidden">
+            Jak se to počítá?
+          </summary>
+          <dl class="mt-1 space-y-1 rounded-xl bg-white/10 p-3">
+            <div class="flex justify-between gap-3"><dt>Zůstatek</dt><dd class="font-semibold">{{ preferences.displayMoney(store.dailyBudget?.balance ?? 0) }}</dd></div>
+            <div class="flex justify-between gap-3"><dt>− nezaplacené fixní výdaje</dt><dd class="font-semibold">{{ preferences.displayMoney(store.dailyBudget?.unpaid_fixed_expenses ?? 0) }}</dd></div>
+            <div class="flex justify-between gap-3"><dt>+ očekávané příjmy</dt><dd class="font-semibold">{{ preferences.displayMoney(store.dailyBudget?.expected_income ?? 0) }}</dd></div>
+            <div class="flex justify-between gap-3 border-t border-white/20 pt-1"><dt>÷ zbývající dny</dt><dd class="font-semibold">{{ store.dailyBudget?.remaining_days ?? 1 }}</dd></div>
+          </dl>
+        </details>
       </section>
 
       <!-- 3. DOŽIJU DO VÝPLATY? -->
@@ -291,7 +286,7 @@ async function deleteGoal(goal: SavingsGoal) {
         <div class="flex items-center justify-between">
           <RouterLink
             to="/rozpocty"
-            class="group inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300"
+            class="group inline-flex min-h-11 items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-blue-700 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300 fine:min-h-6"
           >
             <span>DOŽIJU DO VÝPLATY?</span>
             <ArrowRight :size="13" class="transition group-hover:translate-x-0.5" />
@@ -299,7 +294,7 @@ async function deleteGoal(goal: SavingsGoal) {
         </div>
 
         <p class="mt-3 text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-          <span v-if="endOfMonthEstimate >= 0" class="text-emerald-600 dark:text-emerald-400">Ano</span>
+          <span v-if="endOfMonthEstimate >= 0" class="text-emerald-700 dark:text-emerald-400">Ano</span>
           <span v-else class="text-rose-600 dark:text-rose-400">Pozor</span>
           — na konci měsíce ti zbyde odhadem {{ preferences.displayMoney(endOfMonthEstimate) }}.
         </p>
@@ -312,10 +307,11 @@ async function deleteGoal(goal: SavingsGoal) {
       <!-- 4. DENNÍ ROZPOČTY · DNES -->
       <section class="card-surface p-5 sm:p-6">
         <div class="flex items-center justify-between border-b border-zinc-100 pb-3 dark:border-zinc-800">
-          <span class="section-badge">Denní rozpočty · dnes</span>
+          <h2 class="section-badge">Denní rozpočty · dnes</h2>
           <RouterLink
             to="/rozpocty"
-            class="text-xs font-semibold text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300"
+            class="-mr-2 inline-flex min-h-11 min-w-11 items-center justify-center px-2 text-xs font-semibold text-blue-700 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300 fine:min-h-6"
+            aria-label="Upravit denní rozpočty"
           >
             Upravit
           </RouterLink>
@@ -325,7 +321,7 @@ async function deleteGoal(goal: SavingsGoal) {
           <div v-for="b in budgets" :key="b.category_id" class="space-y-1.5">
             <div class="flex items-center justify-between text-xs">
               <span class="font-semibold text-zinc-900 dark:text-zinc-100">{{ b.category }}</span>
-              <span class="text-zinc-500">
+              <span class="text-zinc-500 dark:text-zinc-400">
                 zbývá {{ preferences.displayMoney(Math.max(0, b.daily_limit - b.spent_today)) }}
               </span>
             </div>
@@ -346,15 +342,15 @@ async function deleteGoal(goal: SavingsGoal) {
               ></div>
             </div>
 
-            <div class="text-right text-[10px] text-zinc-400">
+            <div class="text-right text-xs text-zinc-500 dark:text-zinc-400">
               {{ preferences.displayMoney(b.spent_today) }} / {{ preferences.displayMoney(b.daily_limit) }}
             </div>
           </div>
         </div>
 
-        <div v-else class="mt-6 text-center text-xs text-zinc-400">
+        <div v-else class="mt-6 text-center text-xs text-zinc-500 dark:text-zinc-400">
           Zatím nemáš nastavené žádné denní rozpočty.
-          <RouterLink to="/rozpocty" class="ml-1 text-blue-600 underline dark:text-blue-400">
+          <RouterLink to="/rozpocty" class="ml-1 text-blue-700 underline dark:text-blue-400">
             Nastavit rozpočty
           </RouterLink>
         </div>
@@ -364,16 +360,13 @@ async function deleteGoal(goal: SavingsGoal) {
       <section class="card-surface p-5 sm:p-6">
         <div class="flex items-center justify-between border-b border-zinc-100 pb-3 dark:border-zinc-800">
           <div>
-            <span class="section-badge">Spořicí cíle</span>
-            <p class="mt-0.5 text-xs text-zinc-400">
+            <h2 class="section-badge">Spořicí cíle</h2>
+            <p class="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
               Odloženo {{ preferences.displayMoney(totalSaved) }}
             </p>
           </div>
-          <button
-            class="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2.5 py-1 text-xs font-semibold text-blue-600 transition hover:border-blue-300 hover:bg-blue-50 dark:border-zinc-700 dark:text-blue-400 dark:hover:bg-zinc-800"
-            @click="openGoalModal()"
-          >
-            <Plus :size="13" /> Nový
+          <button type="button" class="btn-add" aria-label="Nový spořicí cíl" @click="openGoalModal()">
+            <Plus :size="14" /> Nový
           </button>
         </div>
 
@@ -381,31 +374,25 @@ async function deleteGoal(goal: SavingsGoal) {
           <div
             v-for="g in savingsGoals"
             :key="g.id"
-            class="rounded-xl border border-zinc-100 bg-zinc-50/70 p-3 dark:border-zinc-800 dark:bg-zinc-950/60"
-          >
-            <div class="flex items-center justify-between text-xs">
-              <span class="font-medium text-zinc-800 dark:text-zinc-200">{{ g.name }}</span>
-              <div class="flex items-center gap-2">
-                <span class="font-semibold text-zinc-900 dark:text-white">
-                  {{ preferences.displayMoney(g.current_amount) }} / {{ preferences.displayMoney(g.target_amount) }}
-                </span>
-                <button
-                  :aria-label="`Upravit ${g.name}`"
-                  class="rounded p-1 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
-                  @click="openGoalModal(g)"
-                >
-                  <Pencil :size="12" />
-                </button>
-                <button
-                  :aria-label="`Smazat ${g.name}`"
-                  class="rounded p-1 text-zinc-400 hover:text-rose-600"
-                  @click="deleteGoal(g)"
-                >
-                  <Trash2 :size="12" />
-                </button>
+            class="rounded-xl border border-zinc-100 bg-zinc-50/70 py-1.5 pl-3 pr-1.5 dark:border-zinc-800 dark:bg-zinc-950/60"
+            >
+              <div class="flex items-center justify-between gap-2 text-xs">
+                <div class="min-w-0">
+                  <p class="truncate font-medium text-zinc-800 dark:text-zinc-200">{{ g.name }}</p>
+                  <p class="mt-0.5 font-semibold text-zinc-900 dark:text-white">
+                    {{ preferences.displayMoney(g.current_amount) }} / {{ preferences.displayMoney(g.target_amount) }}
+                  </p>
+                </div>
+                <div class="flex shrink-0 items-center gap-2">
+                  <IconButton :label="`Upravit cíl ${g.name}`" @click="openGoalModal(g)">
+                    <Pencil :size="14" />
+                  </IconButton>
+                  <IconButton :label="`Smazat cíl ${g.name}`" tone="danger" @click="deleteGoal(g)">
+                    <Trash2 :size="14" />
+                  </IconButton>
+                </div>
               </div>
-            </div>
-            <div class="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
+              <div class="my-1.5 mr-1.5 h-1.5 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
               <div
                 class="h-full rounded-full bg-blue-600 dark:bg-blue-500"
                 :style="{
@@ -416,7 +403,7 @@ async function deleteGoal(goal: SavingsGoal) {
           </div>
         </div>
 
-        <div v-else class="mt-6 text-center text-xs text-zinc-400">
+        <div v-else class="mt-6 text-center text-xs text-zinc-500 dark:text-zinc-400">
           Zatím žádný cíl — třeba „Kauce na byt“ nebo „Festival“.
         </div>
       </section>
@@ -425,8 +412,8 @@ async function deleteGoal(goal: SavingsGoal) {
       <div class="grid grid-cols-2 gap-4">
         <section class="card-surface p-5 sm:p-6">
           <div class="flex items-center justify-between">
-            <span class="section-badge">MĚSÍČNÍ PŘÍJMY</span>
-            <span class="grid size-8 place-items-center rounded-lg bg-emerald-50 text-emerald-600 dark:bg-emerald-950/50 dark:text-emerald-400">
+            <h2 class="section-badge">MĚSÍČNÍ PŘÍJMY</h2>
+            <span class="grid size-8 place-items-center rounded-lg bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400">
               <ArrowDownLeft :size="16" />
             </span>
           </div>
@@ -437,7 +424,7 @@ async function deleteGoal(goal: SavingsGoal) {
 
         <section class="card-surface p-5 sm:p-6">
           <div class="flex items-center justify-between">
-            <span class="section-badge">MĚSÍČNÍ VÝDAJE</span>
+            <h2 class="section-badge">MĚSÍČNÍ VÝDAJE</h2>
             <span class="grid size-8 place-items-center rounded-lg bg-rose-50 text-rose-600 dark:bg-rose-950/50 dark:text-rose-400">
               <ArrowUpRight :size="16" />
             </span>
@@ -455,7 +442,8 @@ async function deleteGoal(goal: SavingsGoal) {
         <h2 class="text-sm font-semibold text-zinc-900 dark:text-white">Poslední transakce</h2>
         <RouterLink
           to="/transakce"
-          class="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300"
+          class="-mr-2 inline-flex min-h-11 min-w-11 items-center justify-center gap-1 px-2 text-xs font-semibold text-blue-700 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300 fine:min-h-6"
+          aria-label="Zobrazit všechny transakce"
         >
           Vše <ArrowRight :size="13" />
         </RouterLink>
@@ -469,13 +457,13 @@ async function deleteGoal(goal: SavingsGoal) {
         <div
           v-for="item in transactions"
           :key="item.id"
-          class="group flex items-center justify-between gap-4 px-5 py-3.5 sm:px-6"
+          class="flex items-center justify-between gap-3 py-2 pl-5 pr-3 sm:pl-6 sm:pr-4"
         >
           <div class="min-w-0 flex-1">
             <p class="truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100">
               {{ item.note || item.category.name }}
             </p>
-            <p class="mt-0.5 truncate text-[11px] text-zinc-400">
+            <p class="mt-0.5 truncate text-xs text-zinc-500 dark:text-zinc-400">
               {{ formatTxDate(item.date) }} · {{ item.category.name }} · {{ item.payment_method }}
             </p>
           </div>
@@ -483,24 +471,20 @@ async function deleteGoal(goal: SavingsGoal) {
           <div class="flex items-center gap-2">
             <span
               class="text-right text-sm font-bold tracking-tight"
-              :class="item.kind === 'income' ? 'text-emerald-600 dark:text-emerald-400' : 'text-zinc-900 dark:text-zinc-100'"
+              :class="item.kind === 'income' ? 'text-emerald-700 dark:text-emerald-400' : 'text-zinc-900 dark:text-zinc-100'"
             >
               {{ item.kind === 'income' ? '+' : '−' }}{{ preferences.displayMoney(item.amount) }}
             </span>
-            <button
-              :aria-label="`Smazat transakci ${item.note || item.category.name}`"
-              class="rounded-lg p-1.5 text-zinc-300 opacity-100 transition hover:bg-rose-50 hover:text-rose-600 sm:opacity-0 sm:group-hover:opacity-100"
-              @click="removeTx(item.id)"
-            >
-              <Trash2 :size="14" />
-            </button>
+            <IconButton :label="`Smazat transakci ${item.note || item.category.name}`" tone="danger" @click="removeTx(item)">
+              <Trash2 :size="15" />
+            </IconButton>
           </div>
         </div>
       </div>
 
-      <div v-else class="p-8 text-center text-xs text-zinc-400">
+      <div v-else class="p-8 text-center text-xs text-zinc-500 dark:text-zinc-400">
         Zatím tu nejsou žádné transakce.
-        <button class="ml-1 text-blue-600 underline dark:text-blue-400" @click="emit('addTransaction')">
+        <button type="button" class="ml-1 text-blue-700 underline dark:text-blue-400" @click="emit('addTransaction')">
           Přidat první transakci
         </button>
       </div>
@@ -535,6 +519,6 @@ async function deleteGoal(goal: SavingsGoal) {
   @apply rounded-2xl border border-zinc-200 bg-white shadow-soft dark:border-zinc-800 dark:bg-zinc-900;
 }
 .section-badge {
-  @apply text-[10px] font-semibold uppercase tracking-wider text-zinc-400;
+  @apply text-[11px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400;
 }
 </style>

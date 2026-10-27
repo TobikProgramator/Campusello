@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
+import BaseModal from './BaseModal.vue'
+import CurrencyHint from './CurrencyHint.vue'
 import { X } from 'lucide-vue-next'
 import { budgetApi } from '../services/api'
 import type { SavingsGoal } from '../types/budget'
@@ -77,73 +79,70 @@ async function submit() {
 </script>
 
 <template>
-  <Teleport to="body">
-    <div v-if="open" class="fixed inset-0 z-50 flex items-end justify-center bg-zinc-950/35 p-0 backdrop-blur-[2px] sm:items-center sm:p-4" @click.self="emit('close')">
-      <section role="dialog" aria-modal="true" aria-labelledby="goal-title" class="w-full max-w-md rounded-t-3xl border border-zinc-200 bg-white p-6 shadow-2xl dark:border-zinc-800 dark:bg-zinc-900 sm:rounded-3xl">
-        <div class="mb-6 flex items-start justify-between">
-          <div>
-            <p class="text-xs font-semibold uppercase tracking-[0.16em] text-zinc-400">Spoření</p>
-            <h2 id="goal-title" class="mt-1 text-xl font-semibold tracking-tight text-zinc-900 dark:text-white">
-              {{ goal ? 'Upravit spořicí cíl' : 'Nový spořicí cíl' }}
-            </h2>
-          </div>
-          <button aria-label="Zavřít" class="rounded-xl p-2 text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800" @click="emit('close')">
-            <X :size="18" />
-          </button>
-        </div>
-
-        <form class="space-y-4" @submit.prevent="submit">
-          <label class="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-            Název cíle
-            <input
-              v-model="name"
-              autofocus
-              required
-              maxlength="100"
-              class="mt-1.5 w-full rounded-xl border border-zinc-200 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-blue-500 focus:ring-1 focus:ring-blue-500/20 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
-              placeholder="Např. Kauce na byt, Festival, Nový notebook"
-            />
-          </label>
-
-          <label class="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-            Cílová částka (Kč)
-            <input
-              v-model.number="targetAmount"
-              required
-              type="number"
-              min="1"
-              max="100000000"
-              step="1"
-              class="mt-1.5 w-full rounded-xl border border-zinc-200 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-blue-500 focus:ring-1 focus:ring-blue-500/20 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
-              placeholder="15 000"
-            />
-          </label>
-
-          <label class="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-            Aktuálně odloženo (Kč)
-            <input
-              v-model.number="currentAmount"
-              type="number"
-              min="0"
-              max="100000000"
-              step="1"
-              class="mt-1.5 w-full rounded-xl border border-zinc-200 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-blue-500 focus:ring-1 focus:ring-blue-500/20 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
-              placeholder="0"
-            />
-          </label>
-
-          <p v-if="error" role="alert" class="text-xs text-rose-600">{{ error }}</p>
-
-          <div class="pt-2">
-            <button
-              :disabled="saving"
-              class="w-full rounded-xl bg-blue-600 py-3 text-xs font-semibold text-white shadow-sm shadow-blue-500/25 transition hover:bg-blue-700 disabled:opacity-50 dark:bg-blue-600 dark:hover:bg-blue-500"
-            >
-              {{ saving ? 'Ukládám…' : (goal ? 'Uložit cíl' : 'Vytvořit cíl') }}
-            </button>
-          </div>
-        </form>
-      </section>
+  <BaseModal :open="open" labelledby="goal-title" @close="emit('close')">
+    <div class="mb-6 flex items-start justify-between">
+      <div>
+        <p class="text-xs font-semibold uppercase tracking-[0.16em] text-zinc-500 dark:text-zinc-400">Spoření</p>
+        <h2 id="goal-title" class="mt-1 text-xl font-semibold tracking-tight text-zinc-900 dark:text-white">
+          {{ goal ? 'Upravit spořicí cíl' : 'Nový spořicí cíl' }}
+        </h2>
+      </div>
+      <button aria-label="Zavřít" type="button" class="-mr-2 -mt-2 grid size-11 shrink-0 place-items-center rounded-xl text-zinc-500 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800 fine:size-9" @click="emit('close')">
+        <X :size="18" />
+      </button>
     </div>
-  </Teleport>
+
+    <form class="space-y-4" @submit.prevent="submit">
+      <CurrencyHint />
+      <label class="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+        Název cíle
+        <input
+          v-model="name"
+          autofocus
+          required
+          maxlength="100"
+          class="mt-1.5 w-full rounded-xl border border-zinc-200 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-blue-500 focus:ring-1 focus:ring-blue-500/20 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+          placeholder="Např. Kauce na byt, Festival, Nový notebook"
+        />
+      </label>
+
+      <label class="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+        Cílová částka (Kč)
+        <input
+          v-model.number="targetAmount"
+          required
+          type="number"
+          min="1"
+          max="100000000"
+          step="1"
+          class="mt-1.5 w-full rounded-xl border border-zinc-200 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-blue-500 focus:ring-1 focus:ring-blue-500/20 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+          placeholder="15 000"
+        />
+      </label>
+
+      <label class="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+        Aktuálně odloženo (Kč)
+        <input
+          v-model.number="currentAmount"
+          type="number"
+          min="0"
+          max="100000000"
+          step="1"
+          class="mt-1.5 w-full rounded-xl border border-zinc-200 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-blue-500 focus:ring-1 focus:ring-blue-500/20 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+          placeholder="0"
+        />
+      </label>
+
+      <p v-if="error" role="alert" class="text-xs text-rose-600">{{ error }}</p>
+
+      <div class="pt-2">
+        <button
+          :disabled="saving"
+          class="w-full rounded-xl bg-blue-600 py-3 text-xs font-semibold text-white shadow-sm shadow-blue-500/25 transition hover:bg-blue-700 disabled:opacity-50 dark:bg-blue-600 dark:hover:bg-blue-500"
+        >
+          {{ saving ? 'Ukládám…' : (goal ? 'Uložit cíl' : 'Vytvořit cíl') }}
+        </button>
+      </div>
+    </form>
+  </BaseModal>
 </template>

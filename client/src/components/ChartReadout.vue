@@ -14,11 +14,11 @@ defineEmits<{ clear: [] }>()
     >
       <slot />
     </div>
-    <p v-else class="text-[11px] text-zinc-400">{{ hint }}</p>
+    <p v-else class="text-xs text-zinc-500 dark:text-zinc-400">{{ hint }}</p>
     <button
       v-if="active && pinned"
       type="button"
-      class="inline-flex size-10 shrink-0 items-center justify-center rounded-lg text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white"
+      class="inline-flex size-11 shrink-0 items-center justify-center rounded-xl text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white"
       aria-label="Zrušit výběr"
       @click="$emit('clear')"
     >

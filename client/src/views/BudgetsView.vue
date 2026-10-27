@@ -16,6 +16,9 @@ import { swr } from '../services/cache'
 import RecurringBillModal from '../components/RecurringBillModal.vue'
 import BudgetModal from '../components/BudgetModal.vue'
 import CategoryModal from '../components/CategoryModal.vue'
+import IconButton from '../components/IconButton.vue'
+import { confirmAction } from '../services/confirm'
+import { errorDetail, notifyError } from '../services/notices'
 import { localIsoDate } from '../services/format'
 import { usePreferencesStore } from '../stores/preferences'
 import { useTransactionsStore } from '../stores/transactions'
@@ -29,8 +32,6 @@ const categories = ref<Category[]>([])
 const error = ref('')
 
 // Budget limits state
-const editingBudgetId = ref<number | null>(null)
-const newBudgetLimit = ref(0)
 const budgetModalOpen = ref(false)
 const editingBudget = ref<BudgetLimit | null>(null)
 
@@ -76,6 +77,49 @@ const incomeCategories = computed(() =>
 const fixedExpenseCategories = computed(() =>
   categories.value.filter((c) => c.kind === 'expense' && c.is_fixed)
 )
+const variableExpenseCategories = computed(() =>
+  categories.value.filter((c) => c.kind === 'expense' && !c.is_fixed)
+)
+const categoryGroups = computed(() => [
+  {
+    key: 'expense',
+    title: 'Kategorie výdajů',
+    subtitle: 'Kam řadíš běžné útraty',
+    kind: 'expense' as TransactionKind,
+    isFixed: false,
+    items: variableExpenseCategories.value,
+    empty: 'Zatím nemáš vytvořené žádné kategorie výdajů.',
+  },
+  {
+    key: 'income',
+    title: 'Kategorie příjmů',
+    subtitle: 'Kam řadíš příjmy',
+    kind: 'income' as TransactionKind,
+    isFixed: false,
+    items: incomeCategories.value,
+    empty: 'Zatím nemáš vytvořené žádné kategorie příjmů.',
+  },
+  {
+    key: 'fixed',
+    title: 'Kategorie fixních plateb',
+    subtitle: 'Kam řadíš fixní výdaje',
+    kind: 'expense' as TransactionKind,
+    isFixed: true,
+    items: fixedExpenseCategories.value,
+    empty: 'Zatím nemáš vytvořené žádné kategorie fixních plateb.',
+  },
+])
+
+const categoryDot: Record<string, string> = {
+  emerald: 'bg-emerald-500',
+  amber: 'bg-amber-500',
+  rose: 'bg-rose-500',
+  blue: 'bg-blue-500',
+  indigo: 'bg-indigo-500',
+  violet: 'bg-violet-500',
+  cyan: 'bg-cyan-500',
+  teal: 'bg-teal-500',
+}
 
 function isPaid(bill: RecurringBill) {
   if (!bill.last_paid) return false
@@ -89,7 +133,8 @@ async function load(stale = false) {
     await Promise.all([
       swr('budgets', () => budgetApi.budgets(), (d) => { budgets.value = d }, stale),
       swr('recurringBills', () => budgetApi.recurringBills(), (d) => { bills.value = d }, stale),
-      swr('categories', () => budgetApi.categories(), (d) => { categories.value = d }, stale),
+      // Keep the add-transaction form's category list in step with edits made here
+      swr('categories', () => budgetApi.categories(), (d) => { categories.value = d; transactionsStore.categories = d }, stale),
     ])
     void budgetApi.checkRecurringBillsPush().catch(() => {})
   } catch {
@@ -103,23 +148,14 @@ function openBudgetModal(budget: BudgetLimit | null = null) {
   budgetModalOpen.value = true
 }
 
-async function saveBudget(budget: BudgetLimit) {
-  try {
-    await budgetApi.updateBudget(budget.category_id, newBudgetLimit.value)
-    editingBudgetId.value = null
-    await load()
-  } catch {
-    error.value = 'Rozpočet se nepodařilo uložit.'
-  }
-}
-
 async function deleteBudget(budget: BudgetLimit) {
-  if (!window.confirm(`Opravdu chceš smazat rozpočet pro kategorii „${budget.category}“?`)) return
+  const confirmed = await confirmAction({ title: 'Smazat rozpočet?', body: `Limit pro kategorii „${budget.category}“ se zruší. Transakce zůstanou.` })
+  if (!confirmed) return
   try {
     await budgetApi.deleteBudget(budget.category_id)
     await load()
-  } catch {
-    error.value = 'Rozpočet se nepodařilo smazat.'
+  } catch (err) {
+    notifyError('Rozpočet se nepodařilo smazat.', errorDetail(err, 'Zkus to prosím znovu.'))
   }
 }
 
@@ -136,12 +172,13 @@ function openCategoryModal(
 }
 
 async function deleteCategory(category: Category) {
-  if (!window.confirm(`Opravdu chceš smazat kategorii „${category.name}“?`)) return
+  const confirmed = await confirmAction({ title: 'Smazat kategorii?', body: `Kategorie „${category.name}“ zmizí i s případným rozpočtem. Kategorii s transakcemi smazat nejde.` })
+  if (!confirmed) return
   try {
     await budgetApi.deleteCategory(category.id)
     await load()
-  } catch (err: any) {
-    error.value = err?.response?.data?.detail || 'Kategorii se nepodařilo smazat.'
+  } catch (err) {
+    notifyError('Kategorii se nepodařilo smazat.', errorDetail(err, 'Zkus to prosím znovu.'))
   }
 }
 
@@ -160,19 +197,20 @@ async function toggleBill(bill: RecurringBill) {
       load(),
       transactionsStore.loadDashboard(),
     ])
-  } catch {
-    error.value = 'Stav platby se nepodařilo změnit.'
+  } catch (err) {
+    notifyError('Stav platby se nepodařilo změnit.', errorDetail(err, 'Zkus to prosím znovu.'))
   }
 }
 
 async function deleteBill(bill: RecurringBill) {
-  const title = bill.kind === 'income' ? 'příjem' : 'platbu'
-  if (!window.confirm(`Opravdu chceš smazat ${title} „${bill.name}“?`)) return
+  const title = bill.kind === 'income' ? 'pravidelný příjem' : 'fixní výdaj'
+  const confirmed = await confirmAction({ title: `Smazat ${title}?`, body: `„${bill.name}“ se přestane započítávat do denního limitu.` })
+  if (!confirmed) return
   try {
     await budgetApi.deleteRecurringBill(bill.id)
     await load()
-  } catch {
-    error.value = 'Položku se nepodařilo smazat.'
+  } catch (err) {
+    notifyError('Položku se nepodařilo smazat.', errorDetail(err, 'Zkus to prosím znovu.'))
   }
 }
 
@@ -183,13 +221,7 @@ onMounted(() => {
 
 <template>
   <div class="space-y-6">
-    <!-- Header -->
-    <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-      <div>
-        <h1 class="text-2xl font-bold tracking-tight text-zinc-900 dark:text-white">Rozpočty</h1>
-        <p class="text-xs text-zinc-500 dark:text-zinc-400">Nastav si limity a hlídej pravidelné platby a příjmy.</p>
-      </div>
-    </div>
+    <p class="text-sm text-zinc-500 dark:text-zinc-400">Nastav si limity a hlídej pravidelné platby a příjmy.</p>
 
     <p
       v-if="error"
@@ -204,10 +236,12 @@ onMounted(() => {
       <div class="flex items-center justify-between border-b border-zinc-100 px-4 py-3.5 sm:px-5 sm:py-4 dark:border-zinc-800">
         <div>
           <h2 class="text-sm font-semibold text-zinc-900 dark:text-white">Limity na tento měsíc</h2>
-          <p class="mt-0.5 text-xs text-zinc-400">Doporučený denní limit a stav čerpání.</p>
+          <p class="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">Doporučený denní limit a stav čerpání.</p>
         </div>
         <button
-          class="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-2.5 py-2 text-[11px] font-semibold text-white shadow-sm shadow-blue-500/20 transition hover:bg-blue-700 active:scale-95 dark:bg-blue-600 dark:hover:bg-blue-500"
+          type="button"
+          class="btn-add"
+          aria-label="Přidat měsíční limit"
           @click="openBudgetModal()"
         >
           <Plus :size="14" /> Přidat
@@ -219,46 +253,22 @@ onMounted(() => {
           <div class="mb-2 flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between">
             <div class="flex flex-wrap items-center gap-2">
               <span class="text-sm font-semibold text-zinc-900 dark:text-white">{{ budget.category }}</span>
-              <span class="inline-flex items-center rounded-md bg-zinc-100 px-2 py-0.5 text-[11px] font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400">
+              <span class="inline-flex items-center rounded-md bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
                 denně {{ preferences.displayMoney(budget.daily_limit) }}
               </span>
             </div>
 
-            <!-- Edit / Display amounts -->
-            <div v-if="editingBudgetId === budget.category_id" class="flex items-center gap-1.5 self-end sm:self-auto">
-              <input
-                v-model.number="newBudgetLimit"
-                type="number"
-                min="0"
-                class="w-24 rounded-lg border border-zinc-200 px-2 py-1 text-xs dark:border-zinc-700 dark:bg-zinc-950"
-              />
-              <button
-                class="rounded-lg p-1.5 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
-                aria-label="Uložit limit"
-                @click="saveBudget(budget)"
-              >
-                <Check :size="15" />
-              </button>
-            </div>
-            <div v-else class="flex items-center justify-between gap-2 sm:justify-end">
+            <div class="flex items-center justify-between gap-2 sm:justify-end">
               <span class="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
                 {{ preferences.displayMoney(budget.spent) }} / {{ preferences.displayMoney(budget.monthly_limit) }}
               </span>
-              <div class="flex items-center gap-0.5">
-                <button
-                  class="rounded-lg p-1.5 text-zinc-400 hover:text-zinc-900 dark:hover:text-white"
-                  aria-label="Upravit limit"
-                  @click="editingBudgetId = budget.category_id; newBudgetLimit = budget.monthly_limit"
-                >
-                  <Pencil :size="13" />
-                </button>
-                <button
-                  :aria-label="`Smazat rozpočet ${budget.category}`"
-                  class="rounded-lg p-1.5 text-zinc-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/50"
-                  @click="deleteBudget(budget)"
-                >
-                  <Trash2 :size="13" />
-                </button>
+              <div class="flex items-center gap-2">
+                <IconButton :label="`Upravit limit ${budget.category}`" @click="openBudgetModal(budget)">
+                  <Pencil :size="14" />
+                </IconButton>
+                <IconButton :label="`Smazat rozpočet ${budget.category}`" tone="danger" @click="deleteBudget(budget)">
+                  <Trash2 :size="14" />
+                </IconButton>
               </div>
             </div>
           </div>
@@ -281,106 +291,55 @@ onMounted(() => {
           </div>
         </div>
       </div>
-      <div v-else class="p-6 text-center text-xs text-zinc-400">
+      <div v-else class="p-6 text-center text-xs text-zinc-500 dark:text-zinc-400">
         Zatím tu nemáš nastavené žádné měsíční limity.
       </div>
     </section>
 
-    <!-- SECTION 2 & 3: Kategorie příjmů & Kategorie fixních plateb (2-col grid on lg) -->
-    <div class="grid gap-4 sm:gap-6 lg:grid-cols-2">
-      <!-- SECTION 2: Kategorie příjmů -->
-      <section class="flex flex-col rounded-2xl border border-zinc-200 bg-white shadow-soft dark:border-zinc-800 dark:bg-zinc-900">
-        <div class="flex items-center justify-between border-b border-zinc-100 px-4 py-3.5 sm:px-5 sm:py-4 dark:border-zinc-800">
-          <div>
-            <h2 class="text-sm font-semibold text-zinc-900 dark:text-white">Kategorie příjmů</h2>
-            <p class="mt-0.5 text-xs text-zinc-400">Kam řadíš příjmy</p>
+    <!-- SECTION 2: Kategorie výdajů, příjmů a fixních plateb -->
+    <div class="grid gap-4 sm:gap-6 lg:grid-cols-2 xl:grid-cols-3">
+      <section
+        v-for="group in categoryGroups"
+        :key="group.key"
+        class="flex flex-col rounded-2xl border border-zinc-200 bg-white shadow-soft dark:border-zinc-800 dark:bg-zinc-900"
+      >
+        <div class="flex items-center justify-between gap-3 border-b border-zinc-100 px-4 py-3.5 sm:px-5 sm:py-4 dark:border-zinc-800">
+          <div class="min-w-0">
+            <h2 class="text-sm font-semibold text-zinc-900 dark:text-white">{{ group.title }}</h2>
+            <p class="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">{{ group.subtitle }}</p>
           </div>
           <button
-            class="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-2.5 py-2 text-[11px] font-semibold text-white shadow-sm shadow-blue-500/20 transition hover:bg-blue-700 active:scale-95 dark:bg-blue-600 dark:hover:bg-blue-500"
-            @click="openCategoryModal('income', false)"
+          type="button"
+          class="btn-add"
+            :aria-label="`Přidat: ${group.title}`"
+            @click="openCategoryModal(group.kind, group.isFixed)"
           >
             <Plus :size="14" /> Přidat
           </button>
         </div>
 
-        <div v-if="incomeCategories.length" class="divide-y divide-zinc-100 p-2 dark:divide-zinc-800">
+        <div v-if="group.items.length" class="divide-y divide-zinc-100 p-2 dark:divide-zinc-800">
           <div
-            v-for="cat in incomeCategories"
+            v-for="cat in group.items"
             :key="cat.id"
-            class="group flex items-center justify-between rounded-xl px-3 py-2.5 transition hover:bg-zinc-50 dark:hover:bg-zinc-800/50"
+            class="flex items-center justify-between rounded-xl py-0.5 pl-3 pr-1 transition hover:bg-zinc-50 dark:hover:bg-zinc-800/50"
           >
             <div class="flex min-w-0 flex-1 items-center gap-2.5 pr-2">
-              <span class="size-2 shrink-0 rounded-full bg-emerald-500"></span>
+              <span class="size-2 shrink-0 rounded-full" :class="categoryDot[cat.color] ?? 'bg-zinc-400'"></span>
               <span class="truncate text-xs font-medium text-zinc-800 dark:text-zinc-200">{{ cat.name }}</span>
             </div>
-            <div class="flex shrink-0 items-center gap-1 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100">
-              <button
-                class="rounded-lg p-1.5 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
-                aria-label="Upravit kategorii"
-                @click="openCategoryModal('income', false, cat)"
-              >
-                <Pencil :size="13" />
-              </button>
-              <button
-                class="rounded-lg p-1.5 text-zinc-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
-                aria-label="Smazat kategorii"
-                @click="deleteCategory(cat)"
-              >
-                <Trash2 :size="13" />
-              </button>
+            <div class="flex shrink-0 items-center gap-2">
+              <IconButton :label="`Upravit kategorii ${cat.name}`" @click="openCategoryModal(group.kind, group.isFixed, cat)">
+                <Pencil :size="14" />
+              </IconButton>
+              <IconButton :label="`Smazat kategorii ${cat.name}`" tone="danger" @click="deleteCategory(cat)">
+                <Trash2 :size="14" />
+              </IconButton>
             </div>
           </div>
         </div>
-        <div v-else class="p-6 text-center text-xs text-zinc-400">
-          Zatím nemáš vytvořené žádné kategorie příjmů.
-        </div>
-      </section>
-
-      <!-- SECTION 3: Kategorie fixních plateb -->
-      <section class="flex flex-col rounded-2xl border border-zinc-200 bg-white shadow-soft dark:border-zinc-800 dark:bg-zinc-900">
-        <div class="flex items-center justify-between border-b border-zinc-100 px-4 py-3.5 sm:px-5 sm:py-4 dark:border-zinc-800">
-          <div>
-            <h2 class="text-sm font-semibold text-zinc-900 dark:text-white">Kategorie fixních plateb</h2>
-            <p class="mt-0.5 text-xs text-zinc-400">Kam řadíš fixní výdaje</p>
-          </div>
-          <button
-            class="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-2.5 py-2 text-[11px] font-semibold text-white shadow-sm shadow-blue-500/20 transition hover:bg-blue-700 active:scale-95 dark:bg-blue-600 dark:hover:bg-blue-500"
-            @click="openCategoryModal('expense', true)"
-          >
-            <Plus :size="14" /> Přidat
-          </button>
-        </div>
-
-        <div v-if="fixedExpenseCategories.length" class="divide-y divide-zinc-100 p-2 dark:divide-zinc-800">
-          <div
-            v-for="cat in fixedExpenseCategories"
-            :key="cat.id"
-            class="group flex items-center justify-between rounded-xl px-3 py-2.5 transition hover:bg-zinc-50 dark:hover:bg-zinc-800/50"
-          >
-            <div class="flex min-w-0 flex-1 items-center gap-2.5 pr-2">
-              <span class="size-2 shrink-0 rounded-full bg-amber-500"></span>
-              <span class="truncate text-xs font-medium text-zinc-800 dark:text-zinc-200">{{ cat.name }}</span>
-            </div>
-            <div class="flex shrink-0 items-center gap-1 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100">
-              <button
-                class="rounded-lg p-1.5 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
-                aria-label="Upravit kategorii"
-                @click="openCategoryModal('expense', true, cat)"
-              >
-                <Pencil :size="13" />
-              </button>
-              <button
-                class="rounded-lg p-1.5 text-zinc-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
-                aria-label="Smazat kategorii"
-                @click="deleteCategory(cat)"
-              >
-                <Trash2 :size="13" />
-              </button>
-            </div>
-          </div>
-        </div>
-        <div v-else class="p-6 text-center text-xs text-zinc-400">
-          Zatím nemáš vytvořené žádné kategorie fixních plateb.
+        <div v-else class="p-6 text-center text-xs text-zinc-500 dark:text-zinc-400">
+          {{ group.empty }}
         </div>
       </section>
     </div>
@@ -397,17 +356,19 @@ onMounted(() => {
             <div>
               <div class="flex items-center gap-2">
                 <h2 class="text-sm font-semibold text-zinc-900 dark:text-white">Fixní výdaje</h2>
-                <span class="rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-semibold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400">
+                <span class="rounded-full bg-zinc-100 px-2 py-0.5 text-xs font-semibold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
                   Zaplaceno {{ paidExpensesCount }} / {{ expenseBills.length }}
                 </span>
               </div>
-              <p class="mt-0.5 text-[11px] text-zinc-400">Spravuj pravidelné platby.</p>
+              <p class="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">Spravuj pravidelné platby.</p>
             </div>
           </div>
           <button
-            class="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-2.5 py-2 text-[11px] font-semibold text-white shadow-sm shadow-blue-500/20 transition hover:bg-blue-700 active:scale-95 dark:bg-blue-600 dark:hover:bg-blue-500"
-            @click="openBillModal(null, 'expense')"
-          >
+          type="button"
+          class="btn-add"
+          aria-label="Přidat fixní výdaj"
+          @click="openBillModal(null, 'expense')"
+        >
             <Plus :size="14" /> Přidat
           </button>
         </div>
@@ -422,8 +383,10 @@ onMounted(() => {
             <div class="flex min-w-0 flex-1 items-center gap-3">
               <button
                 :aria-label="isPaid(bill) ? `Označit ${bill.name} jako nezaplacené` : `Označit ${bill.name} jako zaplacené`"
-                class="shrink-0 text-zinc-300 transition-colors"
-                :class="isPaid(bill) ? 'text-emerald-600 dark:text-emerald-400' : 'hover:text-zinc-500'"
+                type="button"
+                :aria-pressed="isPaid(bill)"
+                class="-my-2 -ml-3 grid size-11 shrink-0 place-items-center rounded-xl transition-colors hover:bg-zinc-100 dark:hover:bg-zinc-800 fine:-ml-2 fine:size-8"
+                :class="isPaid(bill) ? 'text-emerald-700 dark:text-emerald-400' : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'"
                 @click="toggleBill(bill)"
               >
                 <Check v-if="isPaid(bill)" :size="18" />
@@ -437,7 +400,7 @@ onMounted(() => {
                 >
                   {{ bill.name }}
                 </span>
-                <span class="mt-0.5 block truncate text-[11px] text-zinc-400">
+                <span class="mt-0.5 block truncate text-xs text-zinc-500 dark:text-zinc-400">
                   Splatnost {{ bill.due_day }}. v měsíci<template v-if="bill.category"> · {{ bill.category.name }}</template><template v-if="bill.payment_method"> · {{ bill.payment_method }}</template>
                 </span>
               </div>
@@ -450,38 +413,30 @@ onMounted(() => {
                   {{ preferences.displayMoney(bill.amount) }}
                 </span>
                 <span
-                  class="mt-0.5 block text-[10px] font-medium"
-                  :class="isPaid(bill) ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'"
+                  class="mt-0.5 block text-xs font-medium"
+                  :class="isPaid(bill) ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'"
                 >
                   {{ isPaid(bill) ? 'Zaplaceno' : 'Čeká na platbu' }}
                 </span>
               </div>
 
-              <div class="flex shrink-0 items-center">
-                <button
-                  :aria-label="`Upravit ${bill.name}`"
-                  class="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-700 dark:hover:text-white"
-                  @click="openBillModal(bill, 'expense')"
-                >
-                  <Pencil :size="14" />
-                </button>
-                <button
-                  :aria-label="`Smazat ${bill.name}`"
-                  class="rounded-lg p-1.5 text-zinc-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/50"
-                  @click="deleteBill(bill)"
-                >
-                  <Trash2 :size="14" />
-                </button>
+              <div class="flex shrink-0 items-center gap-2">
+                <IconButton :label="`Upravit ${bill.name}`" @click="openBillModal(bill, 'expense')">
+                    <Pencil :size="14" />
+                  </IconButton>
+                  <IconButton :label="`Smazat ${bill.name}`" tone="danger" @click="deleteBill(bill)">
+                    <Trash2 :size="14" />
+                  </IconButton>
               </div>
             </div>
           </div>
         </div>
-        <div v-else class="px-5 py-8 text-center text-xs text-zinc-400">
+        <div v-else class="px-5 py-8 text-center text-xs text-zinc-500 dark:text-zinc-400">
           Zatím tu nemáš žádné fixní výdaje.
         </div>
 
         <div class="mt-auto flex justify-between border-t border-zinc-100 px-4 py-3 text-xs sm:px-5 dark:border-zinc-800">
-          <span class="text-zinc-500">Nezaplacené fixní výdaje</span>
+          <span class="text-zinc-500 dark:text-zinc-400">Nezaplacené fixní výdaje</span>
           <span class="font-semibold text-zinc-800 dark:text-zinc-200">
             {{ preferences.displayMoney(unpaidExpensesTotal) }}
           </span>
@@ -492,23 +447,25 @@ onMounted(() => {
       <section class="flex flex-col rounded-2xl border border-zinc-200 bg-white shadow-soft dark:border-zinc-800 dark:bg-zinc-900">
         <div class="flex items-center justify-between border-b border-zinc-100 px-4 py-3.5 sm:px-5 sm:py-4 dark:border-zinc-800">
           <div class="flex items-center gap-2.5">
-            <span class="grid size-8 place-items-center rounded-lg bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400">
+            <span class="grid size-8 place-items-center rounded-lg bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400">
               <ArrowDownLeft :size="16" />
             </span>
             <div>
               <div class="flex items-center gap-2">
                 <h2 class="text-sm font-semibold text-zinc-900 dark:text-white">Fixní příjmy</h2>
-                <span class="rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-semibold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400">
+                <span class="rounded-full bg-zinc-100 px-2 py-0.5 text-xs font-semibold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
                   Přijato {{ receivedIncomesCount }} / {{ incomeBills.length }}
                 </span>
               </div>
-              <p class="mt-0.5 text-[11px] text-zinc-400">Pravidelná stipendia a kapesné.</p>
+              <p class="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">Pravidelná stipendia a kapesné.</p>
             </div>
           </div>
           <button
-            class="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-2.5 py-2 text-[11px] font-semibold text-white shadow-sm shadow-blue-500/20 transition hover:bg-blue-700 active:scale-95 dark:bg-blue-600 dark:hover:bg-blue-500"
-            @click="openBillModal(null, 'income')"
-          >
+          type="button"
+          class="btn-add"
+          aria-label="Přidat fixní příjem"
+          @click="openBillModal(null, 'income')"
+        >
             <Plus :size="14" /> Přidat
           </button>
         </div>
@@ -523,8 +480,10 @@ onMounted(() => {
             <div class="flex min-w-0 flex-1 items-center gap-3">
               <button
                 :aria-label="isPaid(bill) ? `Označit ${bill.name} jako nepřijaté` : `Označit ${bill.name} jako přijaté`"
-                class="shrink-0 text-zinc-300 transition-colors"
-                :class="isPaid(bill) ? 'text-emerald-600 dark:text-emerald-400' : 'hover:text-zinc-500'"
+                type="button"
+                :aria-pressed="isPaid(bill)"
+                class="-my-2 -ml-3 grid size-11 shrink-0 place-items-center rounded-xl transition-colors hover:bg-zinc-100 dark:hover:bg-zinc-800 fine:-ml-2 fine:size-8"
+                :class="isPaid(bill) ? 'text-emerald-700 dark:text-emerald-400' : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'"
                 @click="toggleBill(bill)"
               >
                 <Check v-if="isPaid(bill)" :size="18" />
@@ -534,11 +493,11 @@ onMounted(() => {
               <div class="min-w-0 flex-1">
                 <span
                   class="block truncate text-[13px] font-medium transition-colors"
-                  :class="isPaid(bill) ? 'text-zinc-400' : 'text-zinc-900 dark:text-white'"
+                  :class="isPaid(bill) ? 'text-zinc-500 dark:text-zinc-400' : 'text-zinc-900 dark:text-white'"
                 >
                   {{ bill.name }}
                 </span>
-                <span class="mt-0.5 block truncate text-[11px] text-zinc-400">
+                <span class="mt-0.5 block truncate text-xs text-zinc-500 dark:text-zinc-400">
                   Přichází {{ bill.due_day }}. v měsíci<template v-if="bill.category"> · {{ bill.category.name }}</template><template v-if="bill.payment_method"> · {{ bill.payment_method }}</template>
                 </span>
               </div>
@@ -547,43 +506,35 @@ onMounted(() => {
             <!-- Bottom / Right in row: Amount + Status + Actions -->
             <div class="flex items-center justify-between gap-3 pl-7.5 sm:justify-end sm:pl-0">
               <div class="text-left sm:text-right">
-                <span class="block text-[13px] font-semibold text-emerald-600 dark:text-emerald-400">
+                <span class="block text-[13px] font-semibold text-emerald-700 dark:text-emerald-400">
                   +{{ preferences.displayMoney(bill.amount) }}
                 </span>
                 <span
-                  class="mt-0.5 block text-[10px] font-medium"
-                  :class="isPaid(bill) ? 'text-emerald-600 dark:text-emerald-400' : 'text-blue-600 dark:text-blue-400'"
+                  class="mt-0.5 block text-xs font-medium"
+                  :class="isPaid(bill) ? 'text-emerald-700 dark:text-emerald-400' : 'text-blue-600 dark:text-blue-400'"
                 >
                   {{ isPaid(bill) ? 'Přijato' : 'Čeká na připsání' }}
                 </span>
               </div>
 
-              <div class="flex shrink-0 items-center">
-                <button
-                  :aria-label="`Upravit ${bill.name}`"
-                  class="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-700 dark:hover:text-white"
-                  @click="openBillModal(bill, 'income')"
-                >
-                  <Pencil :size="14" />
-                </button>
-                <button
-                  :aria-label="`Smazat ${bill.name}`"
-                  class="rounded-lg p-1.5 text-zinc-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/50"
-                  @click="deleteBill(bill)"
-                >
-                  <Trash2 :size="14" />
-                </button>
+              <div class="flex shrink-0 items-center gap-2">
+                <IconButton :label="`Upravit ${bill.name}`" @click="openBillModal(bill, 'income')">
+                    <Pencil :size="14" />
+                  </IconButton>
+                  <IconButton :label="`Smazat ${bill.name}`" tone="danger" @click="deleteBill(bill)">
+                    <Trash2 :size="14" />
+                  </IconButton>
               </div>
             </div>
           </div>
         </div>
-        <div v-else class="px-5 py-8 text-center text-xs text-zinc-400">
+        <div v-else class="px-5 py-8 text-center text-xs text-zinc-500 dark:text-zinc-400">
           Zatím tu nemáš žádné fixní příjmy.
         </div>
 
         <div class="mt-auto flex justify-between border-t border-zinc-100 px-4 py-3 text-xs sm:px-5 dark:border-zinc-800">
-          <span class="text-zinc-500">Čekající fixní příjmy</span>
-          <span class="font-semibold text-emerald-600 dark:text-emerald-400">
+          <span class="text-zinc-500 dark:text-zinc-400">Čekající fixní příjmy</span>
+          <span class="font-semibold text-emerald-700 dark:text-emerald-400">
             +{{ preferences.displayMoney(expectedIncomesTotal) }}
           </span>
         </div>

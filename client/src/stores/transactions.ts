@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { budgetApi } from '../services/api'
 import { clearCache, swr } from '../services/cache'
 import type { Category, DailyBudget, Summary, Transaction, TransactionDraft, WalletBalances } from '../types/budget'
@@ -12,6 +12,10 @@ export const useTransactionsStore = defineStore('transactions', () => {
   const hasMoreTransactions = ref(false)
   const loading = ref(false)
   const error = ref('')
+  // The user's wallets plus the built-in methods older transactions use; shared by the add form and the filter
+  const paymentMethods = computed(() =>
+    Array.from(new Set([...(summary.value?.wallets?.map((w) => w.name) ?? []), 'Hlavní účet', 'Karta', 'Hotovost']))
+  )
 
   async function loadDashboard(stale = false) {
     loading.value = true
@@ -88,7 +92,7 @@ export const useTransactionsStore = defineStore('transactions', () => {
   }
 
   return {
-    summary, dailyBudget, transactions, categories, loading, error, hasMoreTransactions,
+    summary, dailyBudget, transactions, categories, loading, error, hasMoreTransactions, paymentMethods,
     loadDashboard, loadTransactions, addTransaction, updateWalletBalance, removeTransaction, clear,
   }
 })

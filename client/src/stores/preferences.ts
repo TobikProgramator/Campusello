@@ -3,7 +3,9 @@ import { computed, ref, watch } from 'vue'
 import { budgetApi } from '../services/api'
 
 export const usePreferencesStore = defineStore('preferences', () => {
-  const darkMode = ref(localStorage.getItem('darkMode') === 'true')
+  // Until the user picks a theme, follow the system setting
+  const storedTheme = localStorage.getItem('darkMode')
+  const darkMode = ref(storedTheme === null ? window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false : storedTheme === 'true')
   const currency = ref<'CZK' | 'EUR'>((localStorage.getItem('currency') as 'CZK' | 'EUR') || 'CZK')
   const euroRate = ref(Number(localStorage.getItem('euroRate') || 24.365))
   const euroRateValidFor = ref<string | null>(localStorage.getItem('euroRateValidFor') || null)
@@ -15,10 +17,11 @@ export const usePreferencesStore = defineStore('preferences', () => {
   const displayCurrency = computed(() => currency.value)
 
   watch(darkMode, (value) => {
-    localStorage.setItem('darkMode', String(value))
     document.documentElement.classList.toggle('dark', value)
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', value ? '#09090b' : '#fafafa')
   }, { immediate: true })
+  // Only an explicit choice is remembered, so the system default keeps applying until then
+  watch(darkMode, (value) => localStorage.setItem('darkMode', String(value)))
 
   watch(currency, (value) => {
     localStorage.setItem('currency', value)

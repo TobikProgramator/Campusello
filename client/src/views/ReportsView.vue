@@ -18,6 +18,7 @@ import {
 import ChartReadout from '../components/ChartReadout.vue'
 import { bandIndexAt, useChartScrub } from '../composables/useChartScrub'
 import { budgetApi } from '../services/api'
+import { notifyError } from '../services/notices'
 import { hasCached, swr } from '../services/cache'
 import { usePreferencesStore } from '../stores/preferences'
 import type { ReportData, StatsPeriod } from '../types/budget'
@@ -63,6 +64,14 @@ async function loadData() {
 watch(period, () => {
   loadData()
 })
+
+async function exportData(format: 'csv' | 'json') {
+  try {
+    await budgetApi.downloadExport(format)
+  } catch {
+    notifyError('Export se nepodařilo stáhnout.', 'Zkontroluj připojení a zkus to znovu.')
+  }
+}
 
 function navigate(direction: -1 | 1) {
   if (period.value === 'all') return
@@ -261,27 +270,30 @@ function formatTxDate(dateStr: string) {
     <!-- 1. TIME FILTER TABS & PERIOD NAVIGATION -->
     <div class="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
       <!-- Period Selector Tabs: full width equal distribution on mobile -->
-      <nav class="flex w-full rounded-xl bg-zinc-100 p-1 dark:bg-zinc-800 sm:w-auto" aria-label="Časové období">
+      <div class="flex w-full rounded-xl bg-zinc-100 p-1 dark:bg-zinc-800 sm:w-auto" role="group" aria-label="Časové období">
         <button
           v-for="p in periods"
           :key="p.id"
-          class="flex-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-center text-xs font-semibold transition sm:flex-initial sm:px-3.5"
+          type="button"
+          :aria-pressed="period === p.id"
+          class="min-h-11 flex-1 whitespace-nowrap rounded-lg px-2.5 text-center text-xs font-semibold transition sm:flex-initial sm:px-3.5 fine:min-h-8"
           :class="
             period === p.id
               ? 'bg-white text-zinc-900 shadow-sm dark:bg-zinc-900 dark:text-white'
-              : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'
+              : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
           "
           @click="period = p.id"
         >
           {{ p.label }}
         </button>
-      </nav>
+      </div>
 
       <!-- Navigator: full width with centered title on mobile -->
       <div class="flex w-full items-center justify-between gap-1.5 sm:w-auto sm:justify-end sm:gap-2">
         <button
           :disabled="period === 'all'"
-          class="rounded-lg border border-zinc-200 p-2 text-zinc-600 transition hover:bg-zinc-50 disabled:opacity-40 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800 sm:p-1.5"
+          type="button"
+          class="grid size-11 shrink-0 place-items-center rounded-xl border border-zinc-200 text-zinc-600 transition hover:bg-zinc-50 disabled:opacity-40 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800 fine:size-8"
           aria-label="Předchozí období"
           @click="navigate(-1)"
         >
@@ -294,7 +306,8 @@ function formatTxDate(dateStr: string) {
 
         <button
           :disabled="period === 'all'"
-          class="rounded-lg border border-zinc-200 p-2 text-zinc-600 transition hover:bg-zinc-50 disabled:opacity-40 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800 sm:p-1.5"
+          type="button"
+          class="grid size-11 shrink-0 place-items-center rounded-xl border border-zinc-200 text-zinc-600 transition hover:bg-zinc-50 disabled:opacity-40 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800 fine:size-8"
           aria-label="Následující období"
           @click="navigate(1)"
         >
@@ -303,7 +316,8 @@ function formatTxDate(dateStr: string) {
 
         <button
           v-if="period !== 'all'"
-          class="inline-flex shrink-0 items-center gap-1 rounded-lg border border-zinc-200 px-2 py-1.5 text-[11px] font-medium text-zinc-500 hover:text-zinc-900 dark:border-zinc-700 dark:text-zinc-400 dark:hover:text-zinc-100 sm:px-2.5"
+          type="button"
+          class="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-xl border border-zinc-200 px-3 text-xs font-medium text-zinc-600 hover:text-zinc-900 dark:border-zinc-700 dark:text-zinc-400 dark:hover:text-zinc-100 fine:min-h-8"
           title="Zpět na aktuální období"
           @click="resetToCurrent"
         >
@@ -320,13 +334,13 @@ function formatTxDate(dateStr: string) {
     <div class="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
       <!-- PŘÍJMY -->
       <section class="card-surface p-3 sm:p-5">
-        <span class="section-badge text-emerald-600 dark:text-emerald-400">PŘÍJMY</span>
-        <p class="mt-1 text-lg font-extrabold tracking-tight text-emerald-600 truncate dark:text-emerald-400 sm:mt-2 sm:text-2xl lg:text-3xl">
+        <span class="section-badge text-emerald-700 dark:text-emerald-400">PŘÍJMY</span>
+        <p class="mt-1 text-lg font-extrabold tracking-tight text-emerald-700 truncate dark:text-emerald-400 sm:mt-2 sm:text-2xl lg:text-3xl">
           {{ preferences.displayMoney(report?.income ?? 0) }}
         </p>
-        <p class="mt-1 truncate text-[10px] text-zinc-400 sm:text-[11px]">
+        <p class="mt-1 truncate text-xs text-zinc-500 dark:text-zinc-400">
           <template v-if="report?.prev_income !== null && report?.prev_income !== undefined">
-            <span v-if="report.prev_income > 0" :class="report.income >= report.prev_income ? 'text-emerald-600' : 'text-rose-600'">
+            <span v-if="report.prev_income > 0" :class="report.income >= report.prev_income ? 'text-emerald-700' : 'text-rose-600'">
               {{ report.income >= report.prev_income ? '+' : '' }}{{ Math.round(((report.income - report.prev_income) / report.prev_income) * 100) }} %
             </span>
             <span v-else>Nově v období</span>
@@ -344,9 +358,9 @@ function formatTxDate(dateStr: string) {
         <p class="mt-1 text-lg font-extrabold tracking-tight text-zinc-900 truncate dark:text-white sm:mt-2 sm:text-2xl lg:text-3xl">
           {{ preferences.displayMoney(report?.expense ?? 0) }}
         </p>
-        <p class="mt-1 truncate text-[10px] text-zinc-400 sm:text-[11px]">
+        <p class="mt-1 truncate text-xs text-zinc-500 dark:text-zinc-400">
           <template v-if="report?.prev_expense !== null && report?.prev_expense !== undefined && report.prev_expense > 0">
-            <span :class="report.expense <= report.prev_expense ? 'text-emerald-600' : 'text-rose-600'">
+            <span :class="report.expense <= report.prev_expense ? 'text-emerald-700' : 'text-rose-600'">
               {{ report.expense > report.prev_expense ? '+' : '' }}{{ Math.round(((report.expense - report.prev_expense) / report.prev_expense) * 100) }} %
             </span>
             oproti min.
@@ -362,11 +376,11 @@ function formatTxDate(dateStr: string) {
         <span class="section-badge">BILANCE</span>
         <p
           class="mt-1 text-lg font-extrabold tracking-tight truncate sm:mt-2 sm:text-2xl lg:text-3xl"
-          :class="(report?.balance ?? 0) >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'"
+          :class="(report?.balance ?? 0) >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'"
         >
           {{ (report?.balance ?? 0) > 0 ? '+' : '' }}{{ preferences.displayMoney(report?.balance ?? 0) }}
         </p>
-        <p class="mt-1 truncate text-[10px] text-zinc-400 sm:text-[11px]">
+        <p class="mt-1 truncate text-xs text-zinc-500 dark:text-zinc-400">
           <template v-if="(report?.balance ?? 0) >= 0">Přebytek v období</template>
           <template v-else>Schodek v období</template>
         </p>
@@ -378,7 +392,7 @@ function formatTxDate(dateStr: string) {
         <p class="mt-1 text-lg font-extrabold tracking-tight text-zinc-900 truncate dark:text-white sm:mt-2 sm:text-2xl lg:text-3xl">
           {{ preferences.displayMoney(report?.daily_avg ?? 0) }}
         </p>
-        <p class="mt-1 truncate text-[10px] text-zinc-400 sm:text-[11px]">
+        <p class="mt-1 truncate text-xs text-zinc-500 dark:text-zinc-400">
           {{ report?.tx_count ?? 0 }} tx · úspora {{ report?.savings_rate ?? 0 }} %
         </p>
       </section>
@@ -388,11 +402,11 @@ function formatTxDate(dateStr: string) {
     <section class="card-surface p-4 sm:p-6">
       <div class="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 pb-3 dark:border-zinc-800">
         <div>
-          <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-400">PO DNECH</h2>
-          <p class="mt-0.5 text-xs text-zinc-500">Denní srovnání příjmů a výdajů</p>
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">PO DNECH</h2>
+          <p class="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">Denní srovnání příjmů a výdajů</p>
         </div>
         <div class="flex items-center gap-3 text-xs font-medium sm:gap-4">
-          <span class="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
+          <span class="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400">
             <span class="size-2 rounded-full bg-emerald-500"></span> Příjmy
           </span>
           <span class="inline-flex items-center gap-1.5 text-rose-600 dark:text-rose-400">
@@ -443,15 +457,15 @@ function formatTxDate(dateStr: string) {
               ></div>
             </div>
             <span
-              class="mt-2 h-3 whitespace-nowrap text-[9px] sm:text-[10px]"
-              :class="dailyScrub.active.value === i ? 'font-bold text-zinc-900 dark:text-white' : 'text-zinc-400'"
+              class="mt-2 h-3.5 whitespace-nowrap text-[11px] sm:text-xs"
+              :class="dailyScrub.active.value === i ? 'font-bold text-zinc-900 dark:text-white' : 'text-zinc-500 dark:text-zinc-400'"
             >
               <template v-if="i % dailyLabelStep === 0 || dailyScrub.active.value === i">{{ d.label }}</template>
             </span>
           </div>
         </div>
       </div>
-      <div v-else class="py-10 text-center text-xs text-zinc-400 sm:py-12">
+      <div v-else class="py-10 text-center text-xs text-zinc-500 sm:py-12 dark:text-zinc-400">
         Žádné denní záznamy v tomto období.
       </div>
     </section>
@@ -460,14 +474,14 @@ function formatTxDate(dateStr: string) {
     <section class="card-surface p-4 sm:p-6">
       <div class="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 pb-3 dark:border-zinc-800">
         <div>
-          <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-400">CASHFLOW · VÝVOJ ZŮSTATKU</h2>
-          <p class="mt-0.5 text-xs text-zinc-500">Trajektorie celkového stavu financí v období</p>
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">CASHFLOW · VÝVOJ ZŮSTATKU</h2>
+          <p class="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">Trajektorie celkového stavu financí v období</p>
         </div>
         <div class="text-right">
           <span class="text-xs font-extrabold text-blue-600 dark:text-blue-400 sm:text-sm">
             {{ preferences.displayMoney(report?.closing_balance ?? 0) }}
           </span>
-          <span class="ml-1 text-[11px] text-zinc-400 sm:text-xs">na konci období</span>
+          <span class="ml-1 text-xs text-zinc-500 sm:text-xs dark:text-zinc-400">na konci období</span>
         </div>
       </div>
 
@@ -545,12 +559,12 @@ function formatTxDate(dateStr: string) {
           </svg>
         </div>
 
-        <div class="mt-2 flex items-center justify-between gap-1 text-[11px] text-zinc-400">
+        <div class="mt-2 flex items-center justify-between gap-1 text-xs text-zinc-500 dark:text-zinc-400">
           <span class="shrink-0">min {{ preferences.displayMoney(report?.min_cashflow ?? 0) }}</span>
           <span class="shrink-0">max {{ preferences.displayMoney(report?.max_cashflow ?? 0) }}</span>
         </div>
       </div>
-      <div v-else class="py-10 text-center text-xs text-zinc-400 sm:py-12">
+      <div v-else class="py-10 text-center text-xs text-zinc-500 sm:py-12 dark:text-zinc-400">
         Žádná data cashflow pro zvolené období.
       </div>
     </section>
@@ -561,8 +575,8 @@ function formatTxDate(dateStr: string) {
       <section class="card-surface p-4 sm:p-6">
         <div class="flex items-center justify-between border-b border-zinc-100 pb-3 dark:border-zinc-800">
           <div>
-            <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-400">VÝDAJE PODLE KATEGORIÍ</h2>
-            <p class="mt-0.5 text-xs text-zinc-500">Kam peníze odcházejí</p>
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">VÝDAJE PODLE KATEGORIÍ</h2>
+            <p class="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">Kam peníze odcházejí</p>
           </div>
           <span class="text-xs font-bold text-zinc-900 dark:text-white sm:text-sm">
             {{ preferences.displayMoney(report?.expense ?? 0) }}
@@ -593,7 +607,7 @@ function formatTxDate(dateStr: string) {
                 <span class="truncate font-medium text-zinc-800 dark:text-zinc-200">{{ c.category }}</span>
               </div>
               <div class="flex shrink-0 items-center gap-2 sm:gap-3">
-                <span class="font-semibold text-zinc-400">{{ c.percentage }} %</span>
+                <span class="font-semibold text-zinc-500 dark:text-zinc-400">{{ c.percentage }} %</span>
                 <span class="font-semibold text-zinc-900 whitespace-nowrap dark:text-white">
                   {{ preferences.displayMoney(c.amount) }}
                 </span>
@@ -601,7 +615,7 @@ function formatTxDate(dateStr: string) {
             </div>
           </div>
         </div>
-        <div v-else class="py-8 text-center text-xs text-zinc-400 sm:py-10">
+        <div v-else class="py-8 text-center text-xs text-zinc-500 sm:py-10 dark:text-zinc-400">
           Žádné výdaje v tomto období.
         </div>
       </section>
@@ -610,10 +624,10 @@ function formatTxDate(dateStr: string) {
       <section class="card-surface p-4 sm:p-6">
         <div class="flex items-center justify-between border-b border-zinc-100 pb-3 dark:border-zinc-800">
           <div>
-            <h2 class="text-xs font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">PŘÍJMY PODLE ZDROJE</h2>
-            <p class="mt-0.5 text-xs text-zinc-500">Zdroje tvých financí</p>
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">PŘÍJMY PODLE ZDROJE</h2>
+            <p class="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">Zdroje tvých financí</p>
           </div>
-          <span class="text-xs font-bold text-emerald-600 dark:text-emerald-400 sm:text-sm">
+          <span class="text-xs font-bold text-emerald-700 dark:text-emerald-400 sm:text-sm">
             {{ preferences.displayMoney(report?.income ?? 0) }}
           </span>
         </div>
@@ -642,15 +656,15 @@ function formatTxDate(dateStr: string) {
                 <span class="truncate font-medium text-zinc-800 dark:text-zinc-200">{{ c.category }}</span>
               </div>
               <div class="flex shrink-0 items-center gap-2 sm:gap-3">
-                <span class="font-semibold text-zinc-400">{{ c.percentage }} %</span>
-                <span class="font-semibold text-emerald-600 whitespace-nowrap dark:text-emerald-400">
+                <span class="font-semibold text-zinc-500 dark:text-zinc-400">{{ c.percentage }} %</span>
+                <span class="font-semibold text-emerald-700 whitespace-nowrap dark:text-emerald-400">
                   +{{ preferences.displayMoney(c.amount) }}
                 </span>
               </div>
             </div>
           </div>
         </div>
-        <div v-else class="py-8 text-center text-xs text-zinc-400 sm:py-10">
+        <div v-else class="py-8 text-center text-xs text-zinc-500 sm:py-10 dark:text-zinc-400">
           Žádné příjmy v tomto období.
         </div>
       </section>
@@ -662,8 +676,8 @@ function formatTxDate(dateStr: string) {
       <section class="card-surface p-4 sm:p-6">
         <div class="flex items-center justify-between border-b border-zinc-100 pb-3 dark:border-zinc-800">
           <div>
-            <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-400">PENĚŽENKY · AKTUÁLNÍ ZŮSTATEK</h2>
-            <p class="mt-0.5 text-xs text-zinc-500">Stav peněženek a pohyb za vybrané období</p>
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">PENĚŽENKY · AKTUÁLNÍ ZŮSTATEK</h2>
+            <p class="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">Stav peněženek a pohyb za vybrané období</p>
           </div>
           <span class="text-xs font-bold text-zinc-900 dark:text-white sm:text-sm">
             {{ preferences.displayMoney(report?.current_total_balance ?? 0) }}
@@ -682,13 +696,13 @@ function formatTxDate(dateStr: string) {
             </div>
             <div class="flex shrink-0 items-center gap-2 sm:gap-3">
               <span
-                class="rounded-md px-1.5 py-0.5 text-[10px] font-semibold whitespace-nowrap sm:text-[11px]"
+                class="rounded-md px-1.5 py-0.5 text-xs font-semibold whitespace-nowrap"
                 :class="
                   w.movement > 0
-                    ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400'
+                    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400'
                     : w.movement < 0
                     ? 'bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-400'
-                    : 'bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400'
+                    : 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300'
                 "
               >
                 {{ w.movement > 0 ? '+' : '' }}{{ preferences.displayMoney(w.movement) }}
@@ -700,7 +714,7 @@ function formatTxDate(dateStr: string) {
           </div>
         </div>
 
-        <p class="mt-3 border-t border-zinc-100 pt-2 text-[10px] text-zinc-400 sm:text-[11px] dark:border-zinc-800">
+        <p class="mt-3 border-t border-zinc-100 pt-2 text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
           Barevné číslo = pohyb ve zvoleném období
         </p>
       </section>
@@ -709,19 +723,19 @@ function formatTxDate(dateStr: string) {
       <section class="card-surface p-4 sm:p-6">
         <div class="flex items-center justify-between border-b border-zinc-100 pb-3 dark:border-zinc-800">
           <div>
-            <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-400">ZPŮSOB PLATBY</h2>
-            <p class="mt-0.5 text-xs text-zinc-500">Kde jsi nejčastěji platil/a</p>
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">ZPŮSOB PLATBY</h2>
+            <p class="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">Kde jsi nejčastěji platil/a</p>
           </div>
-          <CreditCard :size="16" class="text-zinc-400" />
+          <CreditCard :size="16" class="text-zinc-500 dark:text-zinc-400" />
         </div>
 
         <div v-if="report?.payment_methods?.length" class="mt-4 space-y-4 sm:mt-5">
           <div v-for="pm in report.payment_methods" :key="pm.name" class="space-y-1.5">
             <div class="flex items-center justify-between text-xs gap-2">
               <span class="truncate font-medium text-zinc-700 dark:text-zinc-300">{{ pm.name }}</span>
-              <span class="shrink-0 text-zinc-500 whitespace-nowrap">
+              <span class="shrink-0 text-zinc-500 whitespace-nowrap dark:text-zinc-400">
                 {{ preferences.displayMoney(pm.amount) }}
-                <span class="text-zinc-400">· {{ pm.percentage }} %</span>
+                <span class="text-zinc-500 dark:text-zinc-400">· {{ pm.percentage }} %</span>
               </span>
             </div>
             <div class="h-2 w-full overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
@@ -732,7 +746,7 @@ function formatTxDate(dateStr: string) {
             </div>
           </div>
         </div>
-        <div v-else class="py-8 text-center text-xs text-zinc-400 sm:py-10">
+        <div v-else class="py-8 text-center text-xs text-zinc-500 sm:py-10 dark:text-zinc-400">
           V tomto období nebyly zaznamenány žádné platby.
         </div>
       </section>
@@ -744,8 +758,8 @@ function formatTxDate(dateStr: string) {
       <section class="card-surface p-4 sm:p-6">
         <div class="flex items-center justify-between border-b border-zinc-100 pb-3 dark:border-zinc-800">
           <div>
-            <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-400">PRŮMĚRNÁ ÚTRATA PODLE DNE V TÝDNU</h2>
-            <p class="mt-0.5 text-xs text-zinc-500">Které dny utrácíš nejvíce</p>
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">PRŮMĚRNÁ ÚTRATA PODLE DNE V TÝDNU</h2>
+            <p class="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">Které dny utrácíš nejvíce</p>
           </div>
         </div>
 
@@ -794,8 +808,8 @@ function formatTxDate(dateStr: string) {
       <section class="card-surface p-4 sm:p-6">
         <div class="flex items-center justify-between border-b border-zinc-100 pb-3 dark:border-zinc-800">
           <div>
-            <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-400">TÝDENNÍ VÝDAJE · VYBRANÉ OBDOBÍ</h2>
-            <p class="mt-0.5 text-xs text-zinc-500">Srovnání týdenních útrat</p>
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">TÝDENNÍ VÝDAJE · VYBRANÉ OBDOBÍ</h2>
+            <p class="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">Srovnání týdenních útrat</p>
           </div>
         </div>
 
@@ -829,13 +843,13 @@ function formatTxDate(dateStr: string) {
                 :class="weeklyScrub.active.value === i ? 'brightness-110' : weeklyScrub.active.value !== null ? 'opacity-60' : ''"
                 :style="{ height: `${Math.max(6, Math.round((wk.amount / maxWeeklyVal) * 80))}%` }"
               />
-              <span class="mt-2 w-full truncate text-center text-[10px] font-medium text-zinc-500 dark:text-zinc-400 sm:text-[11px]" :class="weeklyScrub.active.value === i ? '!font-bold !text-zinc-900 dark:!text-white' : ''">
+              <span class="mt-2 w-full truncate text-center text-[11px] font-medium text-zinc-500 dark:text-zinc-400 sm:text-xs" :class="weeklyScrub.active.value === i ? '!font-bold !text-zinc-900 dark:!text-white' : ''">
                 {{ wk.week }}
               </span>
             </div>
           </div>
         </div>
-        <div v-else class="py-10 text-center text-xs text-zinc-400 sm:py-12">
+        <div v-else class="py-10 text-center text-xs text-zinc-500 sm:py-12 dark:text-zinc-400">
           Pro toto období zatím nejsou žádné výdaje.
         </div>
       </section>
@@ -845,8 +859,8 @@ function formatTxDate(dateStr: string) {
     <section class="card-surface p-4 sm:p-6">
       <div class="flex items-center justify-between border-b border-zinc-100 pb-3 dark:border-zinc-800">
         <div>
-          <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-400">NEJVĚTŠÍ VÝDAJE</h2>
-          <p class="mt-0.5 text-xs text-zinc-500">Položky s největším dopadem na rozpočet</p>
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">NEJVĚTŠÍ VÝDAJE</h2>
+          <p class="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">Položky s největším dopadem na rozpočet</p>
         </div>
       </div>
 
@@ -860,7 +874,7 @@ function formatTxDate(dateStr: string) {
             <span class="size-2 shrink-0 rounded-full" :class="getCategoryColor(item.color).dot" />
             <div class="min-w-0 flex-1">
               <p class="truncate font-medium text-zinc-900 dark:text-white">{{ item.note }}</p>
-              <p class="truncate text-[11px] text-zinc-400">
+              <p class="truncate text-xs text-zinc-500 dark:text-zinc-400">
                 {{ formatTxDate(item.date) }} · {{ item.category }} · {{ item.payment_method }}
               </p>
             </div>
@@ -870,7 +884,7 @@ function formatTxDate(dateStr: string) {
           </span>
         </div>
       </div>
-      <div v-else class="py-8 text-center text-xs text-zinc-400 sm:py-10">
+      <div v-else class="py-8 text-center text-xs text-zinc-500 sm:py-10 dark:text-zinc-400">
         Nic tu není.
       </div>
     </section>
@@ -878,14 +892,16 @@ function formatTxDate(dateStr: string) {
     <!-- EXPORT ACTIONS FOOTER (Full width buttons on phones) -->
     <div class="flex flex-col gap-2 pt-2 sm:flex-row sm:items-center sm:justify-end">
       <button
-        class="inline-flex items-center justify-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 py-2.5 text-xs font-semibold text-zinc-700 shadow-sm transition hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
-        @click="budgetApi.downloadExport('csv')"
+        type="button"
+        class="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 text-xs font-semibold text-zinc-700 shadow-sm transition hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+        @click="exportData('csv')"
       >
         <Download :size="13" /> Exportovat CSV
       </button>
       <button
-        class="inline-flex items-center justify-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 py-2.5 text-xs font-semibold text-zinc-700 shadow-sm transition hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
-        @click="budgetApi.downloadExport('json')"
+        type="button"
+        class="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 text-xs font-semibold text-zinc-700 shadow-sm transition hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+        @click="exportData('json')"
       >
         <Download :size="13" /> Exportovat JSON
       </button>
@@ -898,6 +914,6 @@ function formatTxDate(dateStr: string) {
   @apply rounded-2xl border border-zinc-200 bg-white shadow-soft dark:border-zinc-800 dark:bg-zinc-900;
 }
 .section-badge {
-  @apply text-[10px] font-semibold uppercase tracking-wider text-zinc-400;
+  @apply text-[11px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400;
 }
 </style>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { X } from 'lucide-vue-next'
+import { CircleAlert, X } from 'lucide-vue-next'
 import { dismissNotice, notices, pushNotice, type Notice } from '../services/notices'
 
 const router = useRouter()
@@ -33,20 +33,28 @@ onBeforeUnmount(() => navigator.serviceWorker?.removeEventListener('message', on
       <div
         v-for="notice in notices"
         :key="notice.id"
-        class="pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-2xl border border-zinc-200 bg-white p-3.5 shadow-lg shadow-zinc-900/10 dark:border-zinc-800 dark:bg-zinc-900"
-        role="status"
+        class="pointer-events-auto flex w-full max-w-sm items-start gap-2 rounded-2xl border bg-white py-1.5 pl-3.5 pr-1.5 shadow-lg shadow-zinc-900/10 dark:bg-zinc-900"
+        :class="notice.tone === 'error' ? 'border-rose-200 dark:border-rose-900/70' : 'border-zinc-200 dark:border-zinc-800'"
+        :role="notice.tone === 'error' ? 'alert' : 'status'"
       >
-        <button type="button" class="min-w-0 flex-1 text-left" @click="open(notice)">
-          <p class="text-xs font-semibold text-zinc-900 dark:text-zinc-100">{{ notice.title }}</p>
-          <p v-if="notice.body" class="mt-0.5 text-[11px] leading-snug text-zinc-500 dark:text-zinc-400">{{ notice.body }}</p>
-        </button>
+        <component
+          :is="notice.url ? 'button' : 'div'"
+          :type="notice.url ? 'button' : undefined"
+          class="min-w-0 flex-1 py-2 text-left"
+          @click="notice.url && open(notice)"
+        >
+          <p class="flex items-center gap-1.5 text-sm font-semibold" :class="notice.tone === 'error' ? 'text-rose-700 dark:text-rose-400' : 'text-zinc-900 dark:text-zinc-100'">
+            <CircleAlert v-if="notice.tone === 'error'" :size="15" class="shrink-0" />{{ notice.title }}
+          </p>
+          <p v-if="notice.body" class="mt-0.5 text-xs leading-snug text-zinc-600 dark:text-zinc-300">{{ notice.body }}</p>
+        </component>
         <button
           type="button"
-          aria-label="Zavřít"
-          class="-m-1 rounded-lg p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+          aria-label="Zavřít oznámení"
+          class="grid size-11 shrink-0 place-items-center rounded-xl text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200 fine:size-8"
           @click="dismissNotice(notice.id)"
         >
-          <X :size="14" />
+          <X :size="16" />
         </button>
       </div>
     </TransitionGroup>

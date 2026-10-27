@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, useId } from 'vue'
 
 const props = withDefaults(
   defineProps<{
@@ -15,6 +15,9 @@ const props = withDefaults(
     textClass: '',
   }
 )
+
+// Gradient ids must be unique per instance: a hidden copy (e.g. the desktop sidebar on phones) would otherwise own them and the visible logo renders without its gradients
+const uid = useId()
 
 const pixelSize = computed(() => {
   if (typeof props.size === 'number') return props.size
@@ -46,19 +49,19 @@ const pixelSize = computed(() => {
         xmlns="http://www.w3.org/2000/svg"
       >
         <defs>
-          <linearGradient id="logo-ribbon-upper" x1="100%" y1="0%" x2="0%" y2="100%">
+          <linearGradient :id="`${uid}-ribbon-upper`" x1="100%" y1="0%" x2="0%" y2="100%">
             <stop offset="0%" stop-color="#38bdf8"/>
             <stop offset="35%" stop-color="#2563eb"/>
             <stop offset="85%" stop-color="#4f46e5"/>
             <stop offset="100%" stop-color="#6366f1"/>
           </linearGradient>
-          <linearGradient id="logo-ribbon-lower" x1="0%" y1="100%" x2="100%" y2="0%">
+          <linearGradient :id="`${uid}-ribbon-lower`" x1="0%" y1="100%" x2="100%" y2="0%">
             <stop offset="0%" stop-color="#4338ca"/>
             <stop offset="45%" stop-color="#2563eb"/>
             <stop offset="85%" stop-color="#06b6d4"/>
             <stop offset="100%" stop-color="#67e8f9"/>
           </linearGradient>
-          <radialGradient id="logo-ambient-glow" cx="50%" cy="50%" r="50%">
+          <radialGradient :id="`${uid}-ambient-glow`" cx="50%" cy="50%" r="50%">
             <stop offset="0%" stop-color="#2563eb" stop-opacity="0.35"/>
             <stop offset="60%" stop-color="#3b82f6" stop-opacity="0.12"/>
             <stop offset="100%" stop-color="#020617" stop-opacity="0"/>
@@ -66,13 +69,13 @@ const pixelSize = computed(() => {
         </defs>
 
         <!-- Subtle Blue Aura -->
-        <circle cx="256" cy="256" r="175" fill="url(#logo-ambient-glow)"/>
+        <circle cx="256" cy="256" r="175" :fill="`url(#${uid}-ambient-glow)`"/>
 
         <!-- Lower Ribbon -->
         <path
           d="M 116 220 C 106 280 134 350 196 386 C 252 418 322 410 368 360"
           fill="none"
-          stroke="url(#logo-ribbon-lower)"
+          :stroke="`url(#${uid}-ribbon-lower)`"
           stroke-width="64"
           stroke-linecap="round"
         />
@@ -81,7 +84,7 @@ const pixelSize = computed(() => {
         <path
           d="M 368 152 C 324 102 254 94 196 126 C 134 162 106 232 116 292"
           fill="none"
-          stroke="url(#logo-ribbon-upper)"
+          :stroke="`url(#${uid}-ribbon-upper)`"
           stroke-width="64"
           stroke-linecap="round"
         />
@@ -120,7 +123,7 @@ const pixelSize = computed(() => {
       <span class="block text-[15px] font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
         Campus<span class="text-blue-600 dark:text-blue-400">ello</span>
       </span>
-      <span v-if="subtitle" class="block text-[11px] font-medium text-zinc-400">
+      <span v-if="subtitle" class="block text-xs font-medium text-zinc-500 dark:text-zinc-400">
         {{ subtitle }}
       </span>
     </div>

@@ -139,13 +139,13 @@ onMounted(() => {
         <!-- Configuration notice when Client ID is not provided -->
         <div v-else class="space-y-4 rounded-2xl border border-amber-200 bg-amber-50/50 p-4 text-xs text-amber-900 dark:border-amber-900/40 dark:bg-amber-950/20 dark:text-amber-200">
           <div class="flex items-start gap-2.5">
-            <KeyRound :size="16" class="mt-0.5 shrink-0 text-amber-600 dark:text-amber-400" />
+            <KeyRound :size="16" class="mt-0.5 shrink-0 text-amber-700 dark:text-amber-400" />
             <div class="space-y-1.5">
               <p class="font-semibold">Google Client ID není nastaven</p>
               <p class="text-amber-700 dark:text-amber-300/90 leading-relaxed">
-                Vlož své Google OAuth Client ID do souboru <code class="rounded bg-amber-100 px-1 py-0.5 font-mono text-[11px] dark:bg-amber-900/60">client/.env</code>:
+                Vlož své Google OAuth Client ID do souboru <code class="rounded bg-amber-100 px-1 py-0.5 font-mono text-xs dark:bg-amber-900/60">client/.env</code>:
               </p>
-              <pre class="overflow-x-auto rounded-lg bg-zinc-900 p-2 text-[11px] text-zinc-200 dark:bg-black">VITE_GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com</pre>
+              <pre class="overflow-x-auto rounded-lg bg-zinc-900 p-2 text-xs text-zinc-200 dark:bg-black">VITE_GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com</pre>
             </div>
           </div>
 
@@ -169,13 +169,13 @@ onMounted(() => {
           </div>
         </div>
 
-        <div class="mt-6 flex items-center justify-center gap-2 text-center text-[12px] text-zinc-400">
+        <div class="mt-6 flex items-center justify-center gap-2 text-center text-[12px] text-zinc-500 dark:text-zinc-400">
           <ShieldCheck :size="15" class="text-emerald-500 shrink-0" />
           <span>Bezpečné ověření bez nutnosti pamatovat si heslo</span>
         </div>
       </div>
 
-      <p class="mt-5 text-center text-[11px] leading-relaxed text-zinc-400">
+      <p class="mt-5 text-center text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
         Tvůj rozpočet je soukromý a bezpečně propojený s tvým studentským profilem.
       </p>
     </section>
