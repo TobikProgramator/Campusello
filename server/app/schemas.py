@@ -371,6 +371,7 @@ class PushSubscriptionKeys(BaseModel):
 class PushSubscribeRequest(BaseModel):
     endpoint: str
     keys: PushSubscriptionKeys
+    device_id: Optional[str] = Field(default=None, max_length=64)
     notify_daily_limit: bool = True
     notify_recurring_bills: bool = True
 

@@ -75,6 +75,25 @@ function setDeviceOptOut(value: boolean) {
   }
 }
 
+const DEVICE_ID_KEY = 'push.deviceId'
+
+/** Stable per-install id so the server keeps one subscription per device as endpoints rotate. */
+function getDeviceId(): string | undefined {
+  try {
+    let id = localStorage.getItem(DEVICE_ID_KEY)
+    if (!id) {
+      id = typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')
+      localStorage.setItem(DEVICE_ID_KEY, id)
+    }
+    return id
+  } catch {
+    // storage unavailable; the server falls back to matching by endpoint
+    return undefined
+  }
+}
+
 function sameKey(sub: PushSubscription, vapidKey: string): boolean {
   const current = sub.options?.applicationServerKey
   if (!current) return true
@@ -119,6 +138,7 @@ export const useNotificationsStore = defineStore('notifications', () => {
         p256dh,
         auth,
       },
+      device_id: getDeviceId(),
       notify_daily_limit: notifyDailyLimit.value,
       notify_recurring_bills: notifyRecurringBills.value,
     })

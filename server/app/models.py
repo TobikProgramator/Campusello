@@ -111,6 +111,8 @@ class PushSubscription(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     endpoint: Mapped[str] = mapped_column(String(600), unique=True, index=True)
+    # Stable per-install id from the client: one row per device even when the endpoint rotates.
+    device_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
     p256dh: Mapped[str] = mapped_column(String(200))
     auth: Mapped[str] = mapped_column(String(100))
     notify_daily_limit: Mapped[bool] = mapped_column(Boolean, default=True)

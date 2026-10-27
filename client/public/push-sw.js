@@ -28,8 +28,8 @@ self.addEventListener('push', (event) => {
       dateOfArrival: Date.now(),
     },
     vibrate: [100, 50, 100],
+    // Same tag replaces the earlier notification silently instead of alerting twice
     tag: data.tag || 'campusello-alert',
-    renotify: true,
   }
 
   event.waitUntil(self.registration.showNotification(data.title, options))

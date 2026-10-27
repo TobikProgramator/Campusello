@@ -124,6 +124,10 @@ def migrate_legacy_columns() -> None:
                 connection.execute(
                     text("ALTER TABLE push_subscriptions ADD COLUMN last_bill_notified_date DATE")
                 )
+            if "device_id" not in push_columns:
+                connection.execute(
+                    text("ALTER TABLE push_subscriptions ADD COLUMN device_id VARCHAR(64)")
+                )
         if inspector.has_table("categories"):
             cat_columns = {column["name"] for column in inspector.get_columns("categories")}
             if "is_fixed" not in cat_columns:
@@ -2156,11 +2160,22 @@ def subscribe_push(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    if payload.device_id:
+        # One row per device: drop this device's rotated endpoints, plus legacy rows saved
+        # before devices had ids (live devices re-enroll with an id on their next launch).
+        db.execute(
+            delete(PushSubscription).where(
+                PushSubscription.user_id == user.id,
+                PushSubscription.endpoint != payload.endpoint,
+                or_(PushSubscription.device_id == payload.device_id, PushSubscription.device_id.is_(None)),
+            )
+        )
     existing = db.scalar(
         select(PushSubscription).where(PushSubscription.endpoint == payload.endpoint)
     )
     if existing:
         existing.user_id = user.id
+        existing.device_id = payload.device_id or existing.device_id
         existing.p256dh = payload.keys.p256dh
         existing.auth = payload.keys.auth
         existing.notify_daily_limit = payload.notify_daily_limit
@@ -2173,6 +2188,7 @@ def subscribe_push(
         new_sub = PushSubscription(
             user_id=user.id,
             endpoint=payload.endpoint,
+            device_id=payload.device_id,
             p256dh=payload.keys.p256dh,
             auth=payload.keys.auth,
             notify_daily_limit=sibling.notify_daily_limit if sibling else payload.notify_daily_limit,

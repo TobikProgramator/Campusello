@@ -224,6 +224,7 @@ export const budgetApi = {
   async subscribePush(payload: {
     endpoint: string
     keys: { p256dh: string; auth: string }
+    device_id?: string
     notify_daily_limit?: boolean
     notify_recurring_bills?: boolean
   }) {
