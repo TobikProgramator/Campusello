@@ -37,7 +37,10 @@ APP_ENV=development uvicorn app.main:app --reload
 `APP_ENV=development` marks local development: without a safe `JWT_SECRET` the
 API generates a random one on every start (and reload), so you have to sign in
 again. In any other environment, including every Render service, the API refuses
-to start unless `JWT_SECRET` is a random value of at least 32 characters.
+to start if `JWT_SECRET` is missing or fails a basic safety check (at least 32
+characters, at least 10 distinct ones, not a published example). The check does
+not verify randomness, so predictable keys can pass it. Always generate the key
+with `python -c "import secrets; print(secrets.token_urlsafe(48))"`.
 
 Run the server tests from `server/` with `python -m unittest discover -s tests`.
 

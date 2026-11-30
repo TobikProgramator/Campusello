@@ -12,6 +12,7 @@ PUBLIC_SECRETS = {
 
 
 def _is_safe(secret: str) -> bool:
+    """Reject obviously unsafe keys. Passing does not prove the key is random."""
     value = secret.strip()
     return (
         len(value) >= MIN_LENGTH
@@ -32,8 +33,9 @@ def load_jwt_secret(env: Mapping[str, str]) -> str:
     if env.get("APP_ENV") == "development" and not env.get("RENDER"):
         return secrets.token_urlsafe(48)
     raise RuntimeError(
-        "JWT_SECRET is missing or unsafe. Set a random value of at least "
-        f"{MIN_LENGTH} characters, for example the output of "
+        "JWT_SECRET is missing or unsafe. Generate one with "
         "python -c \"import secrets; print(secrets.token_urlsafe(48))\". "
+        f"The check (at least {MIN_LENGTH} characters and other basic rules) "
+        "does not verify randomness. "
         "For local development only, set APP_ENV=development instead."
     )
