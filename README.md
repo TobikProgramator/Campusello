@@ -31,8 +31,18 @@ Start the API from `server/`:
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-uvicorn app.main:app --reload
+APP_ENV=development uvicorn app.main:app --reload
 ```
+
+`APP_ENV=development` marks local development: without a safe `JWT_SECRET` the
+API generates a random one on every start (and reload), so you have to sign in
+again. In any other environment, including every Render service, the API refuses
+to start if `JWT_SECRET` is missing or fails a basic safety check (at least 32
+characters, at least 10 distinct ones, not a published example). The check does
+not verify randomness, so predictable keys can pass it. Always generate the key
+with `python -c "import secrets; print(secrets.token_urlsafe(48))"`.
+
+Run the server tests from `server/` with `python -m unittest discover -s tests`.
 
 Start the client from `client/` in another terminal:
 
@@ -69,7 +79,8 @@ then build and serve the client:
 cd server
 # Set these to your deployment's HTTPS URLs
 export CORS_ORIGINS="https://campusello.example.com"
-export JWT_SECRET="replace-with-a-long-random-secret"
+# Generate once, store it privately and reuse it across restarts
+export JWT_SECRET="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')"
 uvicorn app.main:app --host 0.0.0.0 --port 8000
 
 # Terminal 2: run from the project root; use your HTTPS API URL
@@ -101,14 +112,14 @@ running; the frontend and account data depend on the API service. Do not change
 `JWT_SECRET` after deployment, or existing login tokens will stop working.
 
 For a same-Wi-Fi development preview, use `npm run dev -- --host 0.0.0.0`,
-`uvicorn app.main:app --host 0.0.0.0`, and set `CORS_ORIGINS` to include
+`APP_ENV=development uvicorn app.main:app --host 0.0.0.0`, and set `CORS_ORIGINS` to include
 `http://<computer-LAN-IP>:5173`. The client automatically targets port 8000 on
 the same host. Open `http://<computer-LAN-IP>:5173` on the phone to preview;
 HTTP LAN access is not sufficient for installing a PWA, which requires HTTPS
 (except on localhost).
 
-Set a private `JWT_SECRET` environment variable before deploying; the built-in
-value is only for local development. Passwords are hashed with Argon2 and API
+Set a private `JWT_SECRET` environment variable before deploying; there is no
+built-in value. Passwords are hashed with Argon2 and API
 routes require a bearer token. Existing single-profile data is assigned to the
 first account registered after this update.
 

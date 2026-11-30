@@ -13,6 +13,7 @@ from pwdlib import PasswordHash
 from sqlalchemy.orm import Session
 
 from .database import get_db
+from .jwt_secret import load_jwt_secret
 from .models import User
 
 load_dotenv()
@@ -21,7 +22,7 @@ load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
 password_hash = PasswordHash.recommended()
 bearer_scheme = HTTPBearer(auto_error=False)
-JWT_SECRET = os.getenv("JWT_SECRET", "local-development-secret-change-before-deploying")
+JWT_SECRET = load_jwt_secret(os.environ)
 JWT_ALGORITHM = "HS256"
 TOKEN_TTL = timedelta(days=7)
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "").strip()
