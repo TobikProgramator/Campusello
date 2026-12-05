@@ -144,6 +144,16 @@ def migrate_legacy_columns() -> None:
                 connection.execute(
                     text("ALTER TABLE categories ADD COLUMN user_id INTEGER REFERENCES users(id)")
                 )
+            # Databases created before per-user categories have a UNIQUE index on the name alone,
+            # which forbids two users (or a user and the shared template) from having e.g. "Potraviny".
+            # Replace it with the plain index the model now declares.
+            for index in inspector.get_indexes("categories"):
+                if index.get("unique") and index.get("column_names") == ["name"]:
+                    connection.execute(text(f'DROP INDEX "{index["name"]}"'))
+                    connection.execute(
+                        text("CREATE INDEX IF NOT EXISTS ix_categories_name ON categories (name)")
+                    )
+                    print(f"[Startup] Replaced unique index {index['name']} on categories.name with a plain one")
             connection.execute(
                 text("UPDATE categories SET is_fixed = 1 WHERE user_id IS NULL AND name IN ('Nájem / Kolej', 'Lítačka (MHD)', 'ISIC & Školní pomůcky', 'Paušál & Předplatné')")
             )
