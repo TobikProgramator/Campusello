@@ -1,171 +1,229 @@
+<div align="center">
+
+<img src="client/public/icons/campusello-192.png" alt="Campusello logo" width="96" height="96" />
+
 # Campusello
 
-A Czech-first student budgeting app with a Vue 3 + TypeScript client and a FastAPI + SQLite API.
+**A student budgeting app that tells you how much you can spend today and still make it to payday.**
 
-## Project structure
+Czech-first · installable PWA · works on phone and desktop
+
+<br />
+
+<a href="#tech-stack"><img src="https://skillicons.dev/icons?i=vue,ts,vite,tailwind,pinia,py,fastapi,sqlite&perline=8" alt="Tech stack: Vue, TypeScript, Vite, Tailwind CSS, Pinia, Python, FastAPI, SQLite" /></a>
+
+<br /><br />
+
+![Vue](https://img.shields.io/badge/Vue-3.5-4FC08D?logo=vuedotjs&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6?logo=typescript&logoColor=white)
+![Vite](https://img.shields.io/badge/Vite-6-646CFF?logo=vite&logoColor=white)
+![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-3.4-06B6D4?logo=tailwindcss&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?logo=fastapi&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
+![SQLAlchemy](https://img.shields.io/badge/SQLAlchemy-2.0-D71F00?logo=sqlalchemy&logoColor=white)
+![PWA](https://img.shields.io/badge/PWA-installable-5A0FC8?logo=pwa&logoColor=white)
+![Render](https://img.shields.io/badge/Deploy-Render-46E3B7?logo=render&logoColor=white)
+
+</div>
+
+---
+
+<p align="center">
+  <img src="docs/screenshots/dashboard.png" alt="Campusello dashboard with wallets, daily spending limit and daily budgets" width="100%" />
+</p>
+
+## Why Campusello
+
+Student money comes in irregular chunks: a part-time job, a scholarship, pocket money from home. Rent and the transit pass leave in big fixed chunks. Campusello turns all of that into one number you can act on: **how much you can spend today**, so the money lasts until the end of the month.
 
 ```text
-client/
-  src/
-    components/       # Shared UI, including transaction entry
-    layouts/          # Persistent responsive application shell
-    router/           # Vue Router routes
-    services/         # Axios API client and formatting helpers
-    stores/           # Pinia auth, profile, transaction and preference stores
-    types/            # Shared client-side API types
-    views/            # Dashboard, transactions, budgets, reports, settings
-server/
-  app/
-    auth.py           # Password hashing and JWT authentication
-    database.py       # SQLAlchemy engine and session setup
-    main.py           # FastAPI application and API endpoints
-    models.py         # SQLAlchemy entities
-    schemas.py        # Pydantic request/response schemas
-    seed.py           # Czech starter categories
+daily limit = (wallet balance − unpaid fixed bills + expected income) / days left this month
 ```
 
-## Run locally
+## Features
 
-Start the API from `server/`:
+| | |
+|---|---|
+| 💸 **Daily spending limit** | Recalculated after every transaction, with a "Will I make it to payday?" forecast based on your current pace. |
+| 👛 **Multiple wallets** | Bank account, cash, Revolut, anything you like. Every transaction is tied to a wallet by id, so renaming one never moves money between them. |
+| 🎯 **Budgets per category** | Monthly limits turned into daily allowances, with progress bars for groceries, the canteen and going out. |
+| 🔁 **Fixed bills and income** | Rent, transit pass, subscriptions and wages. Mark them paid with one tap and the transaction is booked for you. |
+| 🐷 **Savings goals** | Track progress towards an Erasmus semester or a new laptop. |
+| 📊 **Reports** | Day, week, month, year or all time: cash flow, spending by category, income sources, weekday habits, biggest expenses. |
+| 💶 **CZK / EUR** | Switch currencies using the daily rate published by the Czech National Bank (ČNB). |
+| 🔔 **Push notifications** | Daily-limit warnings and bill reminders, configured per device, with quiet hours. |
+| 📱 **Installable PWA** | Add it to your phone's home screen. Light and dark mode, touch-friendly charts. |
+| 📤 **Export** | Download your transactions as CSV or JSON. |
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/reports.png" alt="Monthly report with income, expenses and daily chart" /><p align="center"><sub><b>Reports</b> with cash flow and category breakdowns</sub></p></td>
+    <td width="50%"><img src="docs/screenshots/budgets.png" alt="Monthly budgets per category with progress bars" /><p align="center"><sub><b>Budgets</b>, categories and fixed bills</sub></p></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/transactions.png" alt="Transaction list with search and filters" /><p align="center"><sub><b>Transactions</b> with search and filters</sub></p></td>
+    <td width="50%"><img src="docs/screenshots/dashboard-dark.png" alt="Dashboard in dark mode" /><p align="center"><sub><b>Dark mode</b></sub></p></td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="docs/screenshots/mobile-dark.png" alt="Campusello on a phone in dark mode" width="280" />
+  <br /><sub><b>On a phone</b>, installed as a PWA</sub>
+</p>
+
+<sub>Screenshots use a made-up demo student.</sub>
+
+## Tech stack
+
+| Layer | Technology |
+|---|---|
+| **Frontend** | Vue 3 (Composition API) · TypeScript · Vite · Tailwind CSS · Pinia · Vue Router · Axios · Lucide icons |
+| **PWA** | vite-plugin-pwa (Workbox) · Web Push with VAPID keys |
+| **Backend** | FastAPI · Pydantic 2 · SQLAlchemy 2 · Uvicorn |
+| **Database** | SQLite on a persistent disk, migrated automatically at startup |
+| **Auth** | Google Identity Services · JWT (HS256) · Argon2 password hashing |
+| **Hosting** | Render Blueprint (`render.yaml`): static site + Python web service |
+
+```mermaid
+flowchart LR
+    subgraph Browser["📱 Browser / installed PWA"]
+        UI["Vue 3 + Pinia"]
+        SW["Service worker"]
+    end
+    subgraph API["⚡ FastAPI"]
+        Auth["Auth · JWT · rate limits"]
+        Routes["Wallets · transactions · budgets · reports"]
+        Push["Web Push"]
+    end
+    DB[("🗄️ SQLite")]
+    Google["Google Sign-In"]
+    CNB["ČNB exchange rates"]
+
+    UI -- "REST /api" --> Routes
+    UI --> Google
+    Google -- "ID token" --> Auth
+    Routes --> DB
+    Auth --> DB
+    Routes --> CNB
+    Push -- notifications --> SW
+```
+
+## Getting started
+
+**Requirements:** Python 3.12, Node.js 20 or newer.
+
+### 1. API
 
 ```bash
+cd server
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 APP_ENV=development uvicorn app.main:app --reload
 ```
 
-`APP_ENV=development` marks local development: without a safe `JWT_SECRET` the
-API generates a random one on every start (and reload), so you have to sign in
-again. In any other environment, including every Render service, the API refuses
-to start if `JWT_SECRET` is missing or fails a basic safety check (at least 32
-characters, at least 10 distinct ones, not a published example). The check does
-not verify randomness, so predictable keys can pass it. Always generate the key
-with `python -c "import secrets; print(secrets.token_urlsafe(48))"`.
+The API runs at <http://localhost:8000> and its interactive docs at <http://localhost:8000/docs>. Data is stored in `server/budget.db`.
 
-Without `ALLOWED_EMAILS` the same rule applies to access: outside local
-development the API refuses to start unless you choose either a private
-allowlist (`ALLOWED_EMAILS=a@example.com,b@example.com`) or public registration
-(`ALLOW_PUBLIC_REGISTRATION=true`). Setting both is refused too. In local
-development with neither, anyone may register.
-
-Run the server tests from `server/` after `pip install -r requirements-dev.txt`
-with `python -m unittest discover -s tests`.
-
-Start the client from `client/` in another terminal:
+### 2. Client
 
 ```bash
+cd client
 npm install
 npm run dev
 ```
 
-The client runs at `http://localhost:5173`; the API and interactive docs are at
-`http://localhost:8000` and `http://localhost:8000/docs`. SQLite is stored in
-`server/budget.db`.
+Open <http://localhost:5173>. To sign in you need a Google OAuth client ID; see [Google sign-in](#google-sign-in).
 
-### Google OAuth Configuration
-
-Campusello uses Google OAuth via Google Identity Services for authentication.
-
-1. Go to [Google Cloud Console](https://console.cloud.google.com/) > **APIs & Services** > **Credentials**.
-2. Create an **OAuth 2.0 Client ID** of type **Web application**.
-3. Under **Authorized JavaScript origins**, add:
-   - `http://localhost:5173` (and your production frontend URL when deployed)
-4. Set the Client ID in:
-   - `client/.env`: `VITE_GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com`
-   - `server/.env`: `GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com`
-
-The server only accepts Google tokens issued for its own `GOOGLE_CLIENT_ID`;
-without it, Google sign-in is disabled. A Google account can only sign in, or
-be linked to an existing account with the same e-mail, when Google reports the
-e-mail as verified.
-
-## Install on a phone
-
-Campusello is an installable PWA. To install it as a standalone app, first
-serve the built client and API over HTTPS and make sure `VITE_API_URL` points to
-the HTTPS API URL. Set `CORS_ORIGINS` to include the exact HTTPS client origin,
-then build and serve the client:
+### 3. Tests
 
 ```bash
-# Terminal 1: run from the project root
 cd server
-# Set these to your deployment's HTTPS URLs
-export CORS_ORIGINS="https://campusello.example.com"
-# Generate once, store it privately and reuse it across restarts
-export JWT_SECRET="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')"
-uvicorn app.main:app --host 0.0.0.0 --port 8000
-
-# Terminal 2: run from the project root; use your HTTPS API URL
-cd client
-VITE_API_URL="https://api.example.com/api" npm run build
-npm run preview
+pip install -r requirements-dev.txt
+python -m unittest discover -s tests
 ```
 
-Put an HTTPS reverse proxy or hosting platform in front of the client and API
-and use its public URLs in `VITE_API_URL` and `CORS_ORIGINS`.
+The server tests cover wallet and transaction mutations, rollback when a change fails partway, cross-user access, database migrations through a real startup, the sign-in rules and throttling. `npm run build` in `client/` type-checks and builds the frontend.
 
-Open the HTTPS client URL on the phone while online. On Android, use the
-browser menu and choose **Install app** or **Add to Home screen**. On iPhone,
-open the URL in Safari, tap **Share**, then **Add to Home Screen**. Launch
-Campusello from the new home-screen icon. The PWA caches the application
-shell; account data still requires a connection to the API.
+## Configuration
 
-### Deploy on Render
+Copy `server/.env.example` to `server/.env` and `client/.env.example` to `client/.env`.
 
-Push this project to a GitHub repository, then create a **Blueprint** in Render
-and connect that repository. Render reads `render.yaml` to create the HTTPS
-client and API services, configure their connection, and mount persistent
-storage for the SQLite database and uploaded profile photos. The API service
-uses a persistent disk, which requires a paid Render plan.
+| Variable | Where | Purpose |
+|---|---|---|
+| `JWT_SECRET` | server | Signs login tokens. **Required** outside local development. Generate it with `python -c "import secrets; print(secrets.token_urlsafe(48))"`. |
+| `ALLOWED_EMAILS` | server | Comma-separated e-mails that may register and sign in. |
+| `ALLOW_PUBLIC_REGISTRATION` | server | `true` lets anyone register. Set this **or** `ALLOWED_EMAILS`, not both. |
+| `GOOGLE_CLIENT_ID` | server | Google sign-in only accepts tokens issued for this client ID. Without it, Google sign-in is off. |
+| `CORS_ORIGINS` | server | Comma-separated origins of the client. |
+| `DATABASE_URL` | server | Defaults to `sqlite:///server/budget.db`. |
+| `UPLOAD_DIR`, `VAPID_KEYS_FILE` | server | Where profile photos and the Web Push keys are stored. |
+| `APP_ENV=development` | server | Local development only: allows a missing `JWT_SECRET` (a random one is generated on each start) and open registration. |
+| `VITE_GOOGLE_CLIENT_ID` | client | The same Google client ID, for the sign-in button. |
+| `VITE_API_URL` | client | API base URL, e.g. `https://api.example.com/api`. Defaults to port 8000 on the same host. |
 
-After deployment, Render displays the client URL ending in `.onrender.com`.
-Open that HTTPS URL on your phone to install Campusello. Keep both services
-running; the frontend and account data depend on the API service. Do not change
-`JWT_SECRET` after deployment, or existing login tokens will stop working.
+Outside local development the API **refuses to start** with a missing or known-unsafe `JWT_SECRET`, or without an access rule (`ALLOWED_EMAILS` or `ALLOW_PUBLIC_REGISTRATION`). The secret check rejects short and published keys but cannot prove that a key is random, so always generate it as shown above.
 
-For a same-Wi-Fi development preview, use `npm run dev -- --host 0.0.0.0`,
-`APP_ENV=development uvicorn app.main:app --host 0.0.0.0`, and set `CORS_ORIGINS` to include
-`http://<computer-LAN-IP>:5173`. The client automatically targets port 8000 on
-the same host. Open `http://<computer-LAN-IP>:5173` on the phone to preview;
-HTTP LAN access is not sufficient for installing a PWA, which requires HTTPS
-(except on localhost).
+### Google sign-in
 
-Set a private `JWT_SECRET` environment variable before deploying; there is no
-built-in value. Passwords are hashed with Argon2 and API
-routes require a bearer token. Existing single-profile data is assigned to the
-first account registered after this update.
+1. In [Google Cloud Console](https://console.cloud.google.com/), open **APIs & Services → Credentials** and create an **OAuth 2.0 Client ID** of type **Web application**.
+2. Under **Authorized JavaScript origins**, add `http://localhost:5173` and your production client URL.
+3. Put the client ID in `client/.env` as `VITE_GOOGLE_CLIENT_ID` and in `server/.env` as `GOOGLE_CLIENT_ID`.
 
-Sign-in is throttled in the API process: 10 failed password logins per e-mail
-in 15 minutes, 30 login or Google attempts per client address in 5 minutes,
-and 5 registrations per client address an hour. Over a limit the API answers
-429 with `Retry-After`. Every failed login gets the same answer, whether the
-e-mail has an account, is outside the allowlist or has the wrong password. The
-counters live in memory: they reset on restart and are not shared between
-instances, and behind Render's proxy the client address may be the proxy's, so
-the per-address limits then act as one shared limit.
+A Google account can only sign in, or be linked to an existing account with the same e-mail, when Google reports the e-mail as verified.
 
-The daily spending limit is `(current wallet balance - recurring bills not
-marked paid this month) / remaining calendar days, including today`. Transactions
-use positive amounts; their `type` determines whether they increase or decrease
-the balance of the wallet they are booked to. Wallet balances can also be set
-by hand.
+## Deploy on Render
 
-Each transaction stores the id of its wallet (`wallet_id`); `payment_method`
-is only its label. Creating, editing or deleting a transaction moves exactly
-that wallet's balance, in the same database transaction as the change itself.
-A new transaction names its wallet by `wallet_id`, or by name: an exact wallet
-name, or the legacy aliases `Karta`/`Hlavní účet` and `Hotovost` when exactly
-one wallet of yours matches. An unknown name is refused, never sent to the
-default wallet. Renaming a wallet keeps its transactions; a wallet that has
-transactions cannot be deleted.
+1. Push the repository to GitHub.
+2. In Render, create a **Blueprint** and connect the repository. `render.yaml` creates the static client, the API and a persistent disk for the database and profile photos. The disk requires a paid Render plan.
+3. Set `GOOGLE_CLIENT_ID` on the API service and `VITE_GOOGLE_CLIENT_ID` on the client. `JWT_SECRET` is generated for you; don't change it later, or everyone is signed out.
 
-Upgrading an existing database adds `wallet_id` once at startup, after
-copying the SQLite file to `budget.db.pre-wallet-links-<time>.bak`. Each
-transaction is linked to its owner's wallet by the same name rules. Balances,
-labels and amounts are left as they are. Rows with no single matching wallet
-(a renamed or deleted wallet, two wallets with the same name, `Revolut` without
-such a wallet) keep `wallet_id` empty; the API refuses to edit or delete them
-until a wallet is assigned with `PUT /api/transactions/{id}/wallet`, which
-records the wallet without moving any money. Shared seeded category
-names are read-only; transactions, budgets, wallet balances, recurring payments
-and student profiles are scoped to the signed-in account.
+Then open the `.onrender.com` client URL on your phone and install it: **Install app** in Chrome on Android, or **Share → Add to Home Screen** in Safari on iPhone. Installing requires HTTPS; a plain-HTTP LAN preview works in the browser but can't be installed.
+
+## Security
+
+- **Fails closed:** no built-in JWT key and no open registration by accident; the API won't start without either.
+- **Passwords** hashed with Argon2. Every failed login gets the same answer, whether or not the account exists.
+- **Throttling** of login, registration and Google sign-in, answering `429` with `Retry-After`. The counters live in the API process, so they reset on restart.
+- **Google tokens** are checked against this app's own client ID, and the e-mail must be verified.
+- **Every record is scoped to its owner**, and each wallet balance change happens in the same database transaction as the change that causes it.
+- **One-off data migrations** copy the SQLite file to a `.bak` first.
+
+## Project structure
+
+```text
+client/                 Vue 3 + TypeScript PWA
+  src/
+    components/         Shared UI: modals, selects, transaction entry
+    layouts/            Responsive app shell: sidebar on desktop, tab bar on mobile
+    router/             Routes (Czech URLs: /transakce, /rozpocty, /prehledy…)
+    services/           Axios API client, caching, formatting
+    stores/             Pinia stores: auth, transactions, preferences, notifications
+    views/              Dashboard, transactions, budgets, reports, settings, profile
+server/                 FastAPI API
+  app/
+    main.py             Endpoints and startup migrations
+    models.py           SQLAlchemy models
+    schemas.py          Pydantic request and response schemas
+    auth.py             JWT, password hashing, Google token verification
+    access.py           Who may register and sign in
+    ratelimit.py        Sign-in throttling
+    wallet_links.py     Linking transactions to wallets
+    push.py             Web Push delivery
+    seed.py             Default Czech categories
+  tests/                unittest suite
+render.yaml             Render Blueprint
+```
+
+## Upgrading an existing database
+
+The API migrates older databases at startup, so there are no manual steps:
+
+- **Categories:** each user gets their own editable copy of the default categories. A leftover unique index on category names from early versions is replaced first.
+- **Wallet links:** existing transactions are linked to their wallet by name (aliases `Karta`/`Hlavní účet` and `Hotovost` included). Balances, labels and amounts are not changed. Rows with no single matching wallet are left unlinked; the API refuses to edit or delete them until a wallet is assigned with `PUT /api/transactions/{id}/wallet`, which moves no money. The startup log reports how many rows were linked and how many need review.
+
+---
+
+<div align="center">
+<sub>Built by <a href="https://github.com/TobikProgramator">@TobikProgramator</a> · Vue + FastAPI</sub>
+</div>
