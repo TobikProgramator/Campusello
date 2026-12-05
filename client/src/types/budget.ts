@@ -47,6 +47,8 @@ export interface Transaction {
   kind: TransactionKind
   note: string
   payment_method: PaymentMethod
+  /** null: a legacy row not yet assigned to a wallet */
+  wallet_id?: number | null
   date: string
   category_id: number
   category: Category
@@ -57,6 +59,7 @@ export interface TransactionDraft {
   kind: TransactionKind
   note: string
   payment_method: PaymentMethod
+  wallet_id?: number
   date: string
   category_id: number
 }

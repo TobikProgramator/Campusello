@@ -6,7 +6,7 @@ import BaseSelect from './BaseSelect.vue'
 import { X, ArrowDownLeft, ArrowUpRight } from 'lucide-vue-next'
 import { useTransactionsStore } from '../stores/transactions'
 import { localIsoDate } from '../services/format'
-import type { PaymentMethod, TransactionKind } from '../types/budget'
+import type { TransactionKind } from '../types/budget'
 
 const props = defineProps<{ open: boolean }>()
 const emit = defineEmits<{ close: []; saved: [] }>()
@@ -15,12 +15,20 @@ const kind = ref<TransactionKind>('expense')
 const amount = ref('')
 const note = ref('')
 const categoryId = ref<number | null>(null)
-const paymentMethod = ref<PaymentMethod>('Karta')
+const walletId = ref<number | null>(null)
 const date = ref(localIsoDate())
 const saving = ref(false)
 const formError = ref('')
 const availableCategories = computed(() => store.categories.filter((category) => category.kind === kind.value))
-const paymentMethodOptions = computed(() => store.paymentMethods)
+// Only wallets that exist: the server books each transaction to one specific wallet
+const walletOptions = computed(() => store.wallets.map((w) => ({ value: w.id, label: w.name })))
+const selectedWallet = computed(() => store.wallets.find((w) => w.id === walletId.value))
+
+function pickDefaultWallet() {
+  if (selectedWallet.value) return
+  walletId.value = (store.wallets.find((w) => w.is_default) ?? store.wallets[0])?.id ?? null
+}
+watch(() => store.wallets, pickDefaultWallet, { immediate: true })
 const categoryOptions = computed(() => availableCategories.value.map((c) => ({ value: c.id, label: c.name })))
 
 watch(kind, () => { categoryId.value = availableCategories.value[0]?.id ?? null })
@@ -30,6 +38,7 @@ watch(() => props.open, (open) => {
     date.value = localIsoDate()
     if (!store.categories.length) void store.loadDashboard()
     categoryId.value = availableCategories.value[0]?.id ?? null
+    pickDefaultWallet()
   }
 })
 onMounted(() => { if (!store.categories.length) void store.loadDashboard() })
@@ -40,6 +49,10 @@ async function submit() {
     formError.value = 'Vyplň částku a kategorii.'
     return
   }
+  if (!selectedWallet.value) {
+    formError.value = 'Vyber účet.'
+    return
+  }
   saving.value = true
   formError.value = ''
   try {
@@ -48,15 +61,16 @@ async function submit() {
       kind: kind.value,
       note: note.value.trim(),
       category_id: categoryId.value,
-      payment_method: paymentMethod.value,
+      payment_method: selectedWallet.value.name,
+      wallet_id: selectedWallet.value.id,
       date: date.value,
     })
     amount.value = ''
     note.value = ''
     emit('saved')
     emit('close')
-  } catch {
-    formError.value = 'Transakci se nepodařilo uložit.'
+  } catch (err: any) {
+    formError.value = err?.response?.data?.detail || 'Transakci se nepodařilo uložit.'
   } finally {
     saving.value = false
   }
@@ -94,8 +108,8 @@ async function submit() {
       </label>
       <div class="grid grid-cols-2 gap-3">
         <div class="block min-w-0 text-sm font-medium text-zinc-700 dark:text-zinc-300">
-          <BaseSelect v-model="paymentMethod" label="Platba" :options="paymentMethodOptions.map((m) => ({ value: m, label: m }))" />
-          <span class="mt-1 block truncate text-xs font-normal text-zinc-500 dark:text-zinc-400">Účet: {{ paymentMethod }}</span>
+          <BaseSelect v-model="walletId" label="Platba" :options="walletOptions" />
+          <span class="mt-1 block truncate text-xs font-normal text-zinc-500 dark:text-zinc-400">Účet: {{ selectedWallet?.name ?? '–' }}</span>
         </div>
         <label class="block text-sm font-medium text-zinc-700 dark:text-zinc-300">Datum
           <input v-model="date" type="date" required class="field mt-1.5" />

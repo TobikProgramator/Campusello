@@ -12,7 +12,8 @@ export const useTransactionsStore = defineStore('transactions', () => {
   const hasMoreTransactions = ref(false)
   const loading = ref(false)
   const error = ref('')
-  // The user's wallets plus the built-in methods older transactions use; shared by the add form and the filter
+  const wallets = computed(() => summary.value?.wallets ?? [])
+  // The user's wallets plus the built-in labels older transactions carry; for filtering history only
   const paymentMethods = computed(() =>
     Array.from(new Set([...(summary.value?.wallets?.map((w) => w.name) ?? []), 'Hlavní účet', 'Karta', 'Hotovost']))
   )
@@ -92,7 +93,7 @@ export const useTransactionsStore = defineStore('transactions', () => {
   }
 
   return {
-    summary, dailyBudget, transactions, categories, loading, error, hasMoreTransactions, paymentMethods,
+    summary, dailyBudget, transactions, categories, loading, error, hasMoreTransactions, paymentMethods, wallets,
     loadDashboard, loadTransactions, addTransaction, updateWalletBalance, removeTransaction, clear,
   }
 })

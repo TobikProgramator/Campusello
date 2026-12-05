@@ -89,6 +89,8 @@ class JwtSecretStartupTest(unittest.TestCase):
             "DATABASE_URL": f"sqlite:///{self.root / 'test.db'}",
             "UPLOAD_DIR": str(self.root / "uploads"),
             "VAPID_KEYS_FILE": str(self.root / "vapid_keys.json"),
+            # Required to start outside local development; unrelated to the secret
+            "ALLOWED_EMAILS": "owner@example.com",
             **variables,
         }
         return subprocess.run(

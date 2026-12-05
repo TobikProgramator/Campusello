@@ -27,8 +27,10 @@ const userWallets = ref<string[]>([])
 const error = ref('')
 const saving = ref(false)
 
+// The user's wallets, plus the bill's current value so editing never changes it unasked
 const paymentMethods = computed(() => {
-  const set = new Set([...userWallets.value, 'Hlavní účet', 'Hotovost'])
+  const set = new Set(userWallets.value)
+  if (props.bill?.payment_method) set.add(props.bill.payment_method)
   return Array.from(set)
 })
 
@@ -65,7 +67,7 @@ watch(() => [props.open, props.bill, props.defaultKind] as const, async ([open, 
     kind.value = defaultKind ?? 'expense'
     const defaultCat = categories.value.find((c) => c.kind === kind.value)
     categoryId.value = defaultCat ? defaultCat.id : ''
-    paymentMethod.value = 'Hlavní účet'
+    paymentMethod.value = userWallets.value.includes('Hlavní účet') ? 'Hlavní účet' : (userWallets.value[0] ?? 'Hlavní účet')
     active.value = true
   }
 })

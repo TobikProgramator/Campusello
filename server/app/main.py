@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Optional, Union
 from uuid import uuid4
 
-from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Response, UploadFile
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, UnidentifiedImageError
@@ -24,6 +24,8 @@ from sqlalchemy import case, delete, func, inspect, or_, select, text, update
 from sqlalchemy.orm import Session, joinedload
 
 from .auth import (
+    ACCESS_POLICY,
+    DUMMY_PASSWORD_HASH,
     create_access_token,
     get_current_user,
     hash_password,
@@ -68,6 +70,7 @@ from .schemas import (
     TransactionCreate,
     TransactionOut,
     TransactionUpdate,
+    TransactionWalletLink,
     WalletBalanceUpdate,
     WalletCreate,
     WalletOut,
@@ -80,7 +83,36 @@ from .schemas import (
     VapidPublicKeyOut,
     PushTestResponse,
 )
+from .ratelimit import GOOGLE_ATTEMPTS, LOGIN_ATTEMPTS, LOGIN_FAILURES, REGISTRATIONS, SlidingWindowLimiter
 from .seed import adopt_default_categories_for_all, seed_categories, seed_user_defaults
+from .wallet_links import link_transactions_to_wallets, match_wallet_id
+
+
+def backup_sqlite_database(label: str) -> None:
+    """Copy the SQLite file before a one-off data migration. A failed copy is reported, not fatal."""
+    if engine.url.get_backend_name() != "sqlite" or not engine.url.database:
+        return
+    if not Path(engine.url.database).is_file():
+        return
+    target = f"{engine.url.database}.pre-{label}-{datetime.now():%Y%m%d-%H%M%S}.bak"
+    try:
+        source, copy = sqlite3.connect(engine.url.database), sqlite3.connect(target)
+        try:
+            source.backup(copy)
+        finally:
+            copy.close()
+            source.close()
+        print(f"[Startup] Database backed up to {target} before the {label} migration")
+    except Exception as e:
+        # The migration is idempotent and tested; a failed safety copy should not keep the API down
+        print(f"[Startup] Database backup before the {label} migration failed: {e}")
+
+
+def transactions_need_wallet_links() -> bool:
+    inspector = inspect(engine)
+    return inspector.has_table("transactions") and "wallet_id" not in {
+        column["name"] for column in inspector.get_columns("transactions")
+    }
 
 def migrate_legacy_columns() -> None:
     inspector = inspect(engine)
@@ -247,30 +279,37 @@ def migrate_legacy_columns() -> None:
         except Exception:
             pass
 
+        # One-off: link existing transactions to wallets by name, once, when the column appears.
+        # Later runs never re-guess rows left NULL, since a wallet created afterwards under an old
+        # name is not the wallet those rows moved.
+        if inspector.has_table("transactions"):
+            tx_columns = {column["name"] for column in inspector.get_columns("transactions")}
+            if "wallet_id" not in tx_columns:
+                connection.execute(
+                    text("ALTER TABLE transactions ADD COLUMN wallet_id INTEGER REFERENCES wallets(id)")
+                )
+                connection.execute(
+                    text("CREATE INDEX IF NOT EXISTS ix_transactions_wallet_id ON transactions (wallet_id)")
+                )
+                linked, unresolved = link_transactions_to_wallets(connection)
+                print(
+                    f"[Startup] Linked {linked} transactions to wallets; "
+                    f"{unresolved} left without a wallet for review"
+                )
+
 
 User.__table__.create(bind=engine, checkfirst=True)
 SavingsGoal.__table__.create(bind=engine, checkfirst=True)
 Wallet.__table__.create(bind=engine, checkfirst=True)
+if transactions_need_wallet_links():
+    backup_sqlite_database("wallet-links")
 migrate_legacy_columns()
 Base.metadata.create_all(bind=engine)
 def backup_database_before_category_migration(db: Session) -> None:
     """One-off copy of the SQLite file, taken only while some user still waits for their own categories."""
-    if engine.url.get_backend_name() != "sqlite" or not engine.url.database:
-        return
     if db.scalar(select(User.id).where(User.categories_seeded.is_(False)).limit(1)) is None:
         return
-    target = f"{engine.url.database}.pre-categories-{datetime.now():%Y%m%d-%H%M%S}.bak"
-    try:
-        source, copy = sqlite3.connect(engine.url.database), sqlite3.connect(target)
-        try:
-            source.backup(copy)
-        finally:
-            copy.close()
-            source.close()
-        print(f"[Startup] Database backed up to {target} before the category migration")
-    except Exception as e:
-        # The migration is idempotent and tested; a failed safety copy should not keep the API down
-        print(f"[Startup] Database backup before the category migration failed: {e}")
+    backup_sqlite_database("categories")
 
 
 with SessionLocal() as startup_db:
@@ -328,11 +367,29 @@ def remove_avatar_file(avatar_url: Optional[str]) -> None:
 
 
 def is_email_allowed(email: str) -> bool:
-    raw = os.getenv("ALLOWED_EMAILS", "").strip()
-    if not raw:
-        return True
-    allowed = {item.strip().lower() for item in raw.split(",") if item.strip()}
-    return email.strip().lower() in allowed
+    return ACCESS_POLICY.allows(email)
+
+
+TOO_MANY_ATTEMPTS = "Příliš mnoho pokusů. Zkus to prosím znovu za chvíli."
+INVALID_LOGIN = "E-mail nebo heslo není správné."
+
+
+def client_address(request: Request) -> str:
+    # Behind Render's proxy this can be the proxy's address, so the limits behind it are generous.
+    return request.client.host if request.client else "unknown"
+
+
+def raise_if_throttled(limiter: SlidingWindowLimiter, key) -> None:
+    retry_after = limiter.retry_after(key)
+    if retry_after is not None:
+        raise HTTPException(
+            status_code=429, detail=TOO_MANY_ATTEMPTS, headers={"Retry-After": str(retry_after)}
+        )
+
+
+def throttle(limiter: SlidingWindowLimiter, key) -> None:
+    raise_if_throttled(limiter, key)
+    limiter.add(key)
 
 
 def get_owned_category(db: Session, user: User, category_id: Optional[int]) -> Optional[Category]:
@@ -509,7 +566,8 @@ def migrate_legacy_data(db: Session, user: User) -> bool:
 
 
 @app.post("/api/auth/register", response_model=AuthResponse, status_code=201)
-def register(payload: RegisterRequest, db: Session = Depends(get_db)):
+def register(payload: RegisterRequest, request: Request, db: Session = Depends(get_db)):
+    throttle(REGISTRATIONS, client_address(request))
     email = payload.email.strip().lower()
     if not is_email_allowed(email):
         raise HTTPException(
@@ -534,12 +592,17 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
 
 
 @app.post("/api/auth/google", response_model=AuthResponse)
-def google_auth(payload: GoogleAuthRequest, db: Session = Depends(get_db)):
+def google_auth(payload: GoogleAuthRequest, request: Request, db: Session = Depends(get_db)):
+    throttle(GOOGLE_ATTEMPTS, client_address(request))
     claims = verify_google_credential(payload.credential)
     google_id = str(claims.get("sub", "")).strip()
     email = str(claims.get("email", "")).strip().lower()
     if not google_id or not email:
         raise HTTPException(status_code=400, detail="Neplatný profil z Google účtu.")
+    # Only an address Google has verified may create an account or take over one with the same e-mail.
+    # Older tokens carry the claim as the string "true".
+    if claims.get("email_verified") not in (True, "true"):
+        raise HTTPException(status_code=403, detail="E-mail Google účtu není ověřený.")
 
     if not is_email_allowed(email):
         raise HTTPException(
@@ -579,16 +642,21 @@ def google_auth(payload: GoogleAuthRequest, db: Session = Depends(get_db)):
 
 
 @app.post("/api/auth/login", response_model=AuthResponse)
-def login(payload: LoginRequest, db: Session = Depends(get_db)):
+def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)):
     email = payload.email.strip().lower()
-    if not is_email_allowed(email):
-        raise HTTPException(
-            status_code=403,
-            detail="Tento e-mail nemá přístup k aplikaci.",
-        )
+    throttle(LOGIN_ATTEMPTS, client_address(request))
+    raise_if_throttled(LOGIN_FAILURES, email)
     user = db.scalar(select(User).where(User.email == email))
-    if user is None or not verify_password(payload.password, user.password_hash or ""):
-        raise HTTPException(status_code=401, detail="E-mail nebo heslo není správné.")
+    # Every failure gets the same answer, so it reveals neither the allowlist nor which accounts exist
+    if user is None:
+        verify_password(payload.password, DUMMY_PASSWORD_HASH)
+        valid = False
+    else:
+        valid = verify_password(payload.password, user.password_hash or "")
+    if not valid or not is_email_allowed(email):
+        LOGIN_FAILURES.add(email)
+        raise HTTPException(status_code=401, detail=INVALID_LOGIN)
+    LOGIN_FAILURES.reset(email)
     return AuthResponse(access_token=create_access_token(user.id), user=user)
 
 
@@ -767,26 +835,54 @@ def delete_category(
     return Response(status_code=204)
 
 
-def find_or_match_wallet(db: Session, user_id: int, payment_method: str) -> Optional[Wallet]:
-    pm_clean = (payment_method or "").strip().lower()
-    wallets = db.scalars(select(Wallet).where(Wallet.user_id == user_id)).all()
-    if not wallets:
-        return None
-    for w in wallets:
-        if w.name.strip().lower() == pm_clean:
-            return w
-    if pm_clean in ("karta", "hlavní účet", "hlavni ucet", "card"):
-        for w in wallets:
-            if w.name.strip().lower() in ("hlavní účet", "hlavni ucet", "karta", "card"):
-                return w
-    if pm_clean in ("hotovost", "cash"):
-        for w in wallets:
-            if w.name.strip().lower() in ("hotovost", "cash"):
-                return w
-    return next((w for w in wallets if w.is_default), wallets[0])
+NEEDS_WALLET_REVIEW = (
+    "Transakce zatím není přiřazená k žádnému účtu, takže nevíme, kterému zůstatku ji vrátit. "
+    "Nejdřív jí přiřaď účet."
+)
 
 
-def sync_user_wallets_and_balance(db: Session, user: User) -> list[Wallet]:
+def signed_amount(amount: int, kind: str) -> int:
+    return amount if kind == "income" else -amount
+
+
+def match_user_wallet(wallets: list[Wallet], name: Optional[str]) -> Optional[Wallet]:
+    """The one wallet `name` refers to (exact name, then legacy alias), never a fallback."""
+    wallet_id = match_wallet_id(name, [(w.id, w.name) for w in wallets])
+    return next((w for w in wallets if w.id == wallet_id), None) if wallet_id is not None else None
+
+
+def resolve_booking_wallet(
+    db: Session, user: User, wallet_id: Optional[int], payment_method: Optional[str]
+) -> Wallet:
+    """The current user's wallet a new booking goes to: by id when given, else by name. 422 if none."""
+    wallets = ensure_user_wallets(db, user)
+    if wallet_id is not None:
+        wallet = next((w for w in wallets if w.id == wallet_id), None)
+        if wallet is None:
+            raise HTTPException(status_code=422, detail="Vybraný účet neexistuje.")
+        return wallet
+    wallet = match_user_wallet(wallets, payment_method)
+    if wallet is None:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Účet „{payment_method}“ nebyl nalezen. Vyber jeden ze svých účtů.",
+        )
+    return wallet
+
+
+def shift_wallet_balance(db: Session, user: User, wallet_id: int, delta: int) -> None:
+    """Add delta to one of the user's wallets in SQL, so concurrent requests cannot lose an update."""
+    result = db.execute(
+        update(Wallet)
+        .where(Wallet.id == wallet_id, Wallet.user_id == user.id)
+        .values(balance=Wallet.balance + delta)
+        .execution_options(synchronize_session="fetch")
+    )
+    if result.rowcount != 1:
+        raise HTTPException(status_code=409, detail=NEEDS_WALLET_REVIEW)
+
+
+def ensure_user_wallets(db: Session, user: User) -> list[Wallet]:
     wallets = db.scalars(
         select(Wallet).where(Wallet.user_id == user.id).order_by(Wallet.id)
     ).all()
@@ -810,12 +906,26 @@ def sync_user_wallets_and_balance(db: Session, user: User) -> list[Wallet]:
         db.add_all([w1, w2])
         db.commit()
         wallets = [w1, w2]
+    return list(wallets)
+
+
+def refresh_user_balances(db: Session, user: User) -> list[Wallet]:
+    """Recompute the user's aggregate balances from their wallets. Does not commit."""
+    db.flush()
+    wallets = ensure_user_wallets(db, user)
+    for wallet in wallets:
+        db.refresh(wallet, ["balance"])
     total_balance = sum(w.balance for w in wallets)
     user.wallet_balance = total_balance
     main_wallet = next((w for w in wallets if w.name in ("Hlavní účet", "Karta") or w.is_default), wallets[0])
     cash_wallet = next((w for w in wallets if w.name == "Hotovost"), None)
     user.card_balance = main_wallet.balance if main_wallet else total_balance
     user.cash_balance = cash_wallet.balance if cash_wallet else 0
+    return wallets
+
+
+def sync_user_wallets_and_balance(db: Session, user: User) -> list[Wallet]:
+    wallets = refresh_user_balances(db, user)
     db.commit()
     return wallets
 
@@ -891,6 +1001,13 @@ def delete_wallet_item(
     count = db.scalar(select(func.count(Wallet.id)).where(Wallet.user_id == user.id))
     if count <= 1:
         raise HTTPException(status_code=400, detail="Nemůžeš smazat svou jedinou peněženku.")
+    # History stays tied to the wallet it moved; it is never moved to another wallet silently
+    history = db.scalar(select(func.count(Transaction.id)).where(Transaction.wallet_id == wallet.id))
+    if history:
+        raise HTTPException(
+            status_code=409,
+            detail="Peněženku nelze smazat, protože má transakce. Můžeš ji přejmenovat.",
+        )
     db.delete(wallet)
     db.commit()
     sync_user_wallets_and_balance(db, user)
@@ -903,6 +1020,7 @@ def list_transactions(
     kind: Optional[str] = Query(default=None, pattern="^(income|expense)$"),
     category_id: Optional[int] = None,
     payment_method: Optional[str] = None,
+    wallet_id: Optional[int] = None,
     offset: int = Query(default=0, ge=0),
     limit: int = Query(default=100, ge=1, le=500),
     db: Session = Depends(get_db),
@@ -920,7 +1038,17 @@ def list_transactions(
     if category_id:
         query = query.where(Transaction.category_id == category_id)
     if payment_method:
-        query = query.where(Transaction.payment_method == payment_method)
+        # The label, or the wallet now carrying that name, so a renamed wallet still finds its history
+        query = query.where(
+            or_(
+                Transaction.payment_method == payment_method,
+                Transaction.wallet_id.in_(
+                    select(Wallet.id).where(Wallet.user_id == user.id, Wallet.name == payment_method)
+                ),
+            )
+        )
+    if wallet_id is not None:
+        query = query.where(Transaction.wallet_id == wallet_id)
     query = query.order_by(Transaction.date.desc(), Transaction.id.desc()).offset(offset).limit(limit)
     return db.scalars(query).unique().all()
 
@@ -943,17 +1071,12 @@ def create_transaction(
         raise HTTPException(status_code=422, detail="Vybraná kategorie neexistuje.")
     if category.kind != payload.kind:
         raise HTTPException(status_code=422, detail="Typ transakce neodpovídá kategorii.")
-    transaction = Transaction(**payload.model_dump(), user_id=user.id)
+    wallet = resolve_booking_wallet(db, user, payload.wallet_id, payload.payment_method)
+    fields = payload.model_dump(exclude={"wallet_id", "payment_method"})
+    transaction = Transaction(**fields, payment_method=wallet.name, wallet_id=wallet.id, user_id=user.id)
     db.add(transaction)
-    delta = payload.amount if payload.kind == "income" else -payload.amount
-    wallet = find_or_match_wallet(db, user.id, payload.payment_method)
-    if wallet:
-        wallet.balance += delta
-    user.wallet_balance += delta
-    if payload.payment_method == "Hotovost" or (wallet and wallet.name == "Hotovost"):
-        user.cash_balance += delta
-    else:
-        user.card_balance += delta
+    shift_wallet_balance(db, user, wallet.id, signed_amount(payload.amount, payload.kind))
+    refresh_user_balances(db, user)
     db.commit()
     if payload.kind == "expense":
         try:
@@ -963,12 +1086,7 @@ def create_transaction(
     return load_transaction(db, transaction.id, user.id)
 
 
-@app.delete("/api/transactions/{transaction_id}", status_code=204)
-def delete_transaction(
-    transaction_id: int,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-):
+def owned_transaction(db: Session, user: User, transaction_id: int) -> Transaction:
     transaction = db.scalar(
         select(Transaction).where(
             Transaction.id == transaction_id, Transaction.user_id == user.id
@@ -976,16 +1094,23 @@ def delete_transaction(
     )
     if transaction is None:
         raise HTTPException(status_code=404, detail="Transakce nebyla nalezena.")
-    delta = -transaction.amount if transaction.kind == "income" else transaction.amount
-    wallet = find_or_match_wallet(db, user.id, transaction.payment_method)
-    if wallet:
-        wallet.balance += delta
-    user.wallet_balance += delta
-    if transaction.payment_method == "Hotovost" or (wallet and wallet.name == "Hotovost"):
-        user.cash_balance += delta
-    else:
-        user.card_balance += delta
+    return transaction
+
+
+@app.delete("/api/transactions/{transaction_id}", status_code=204)
+def delete_transaction(
+    transaction_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    transaction = owned_transaction(db, user, transaction_id)
+    if transaction.wallet_id is None:
+        raise HTTPException(status_code=409, detail=NEEDS_WALLET_REVIEW)
+    shift_wallet_balance(
+        db, user, transaction.wallet_id, -signed_amount(transaction.amount, transaction.kind)
+    )
     db.delete(transaction)
+    refresh_user_balances(db, user)
     db.commit()
     return Response(status_code=204)
 
@@ -999,37 +1124,58 @@ def update_transaction(
     user: User = Depends(get_current_user),
     device_id: Optional[str] = Depends(get_device_id),
 ):
-    transaction = db.scalar(
-        select(Transaction).where(
-            Transaction.id == transaction_id, Transaction.user_id == user.id
-        )
-    )
-    if transaction is None:
-        raise HTTPException(status_code=404, detail="Transakce nebyla nalezena.")
+    transaction = owned_transaction(db, user, transaction_id)
     category = get_owned_category(db, user, payload.category_id)
     if category is None:
         raise HTTPException(status_code=422, detail="Vybraná kategorie neexistuje.")
     if category.kind != payload.kind:
         raise HTTPException(status_code=422, detail="Typ transakce neodpovídá kategorii.")
-    old_delta = transaction.amount if transaction.kind == "income" else -transaction.amount
-    new_delta = payload.amount if payload.kind == "income" else -payload.amount
-    
-    old_wallet = find_or_match_wallet(db, user.id, transaction.payment_method)
-    if old_wallet:
-        old_wallet.balance -= old_delta
-    new_wallet = find_or_match_wallet(db, user.id, payload.payment_method)
-    if new_wallet:
-        new_wallet.balance += new_delta
+    if transaction.wallet_id is None:
+        raise HTTPException(status_code=409, detail=NEEDS_WALLET_REVIEW)
+    # Same label and no id: the wallet stays, even if it has been renamed since
+    wallet_changed = payload.wallet_id is not None or payload.payment_method != transaction.payment_method
+    if wallet_changed:
+        new_wallet_id = resolve_booking_wallet(db, user, payload.wallet_id, payload.payment_method).id
+    else:
+        new_wallet_id = transaction.wallet_id
+    shift_wallet_balance(
+        db, user, transaction.wallet_id, -signed_amount(transaction.amount, transaction.kind)
+    )
+    shift_wallet_balance(db, user, new_wallet_id, signed_amount(payload.amount, payload.kind))
 
-    for field, value in payload.model_dump().items():
+    for field, value in payload.model_dump(exclude={"wallet_id", "payment_method"}).items():
         setattr(transaction, field, value)
+    if new_wallet_id != transaction.wallet_id:
+        transaction.wallet_id = new_wallet_id
+        transaction.payment_method = db.get(Wallet, new_wallet_id).name
+    refresh_user_balances(db, user)
     db.commit()
-    sync_user_wallets_and_balance(db, user)
     if payload.kind == "expense":
         try:
             attach_notices(response, check_and_send_budget_and_daily_limit_push(db, user, payload.date, payload.category_id, origin_device_id=device_id))
         except Exception as e:
             print(f"Error checking daily limit push: {e}")
+    return load_transaction(db, transaction_id, user.id)
+
+
+@app.put("/api/transactions/{transaction_id}/wallet", response_model=TransactionOut)
+def link_transaction_wallet(
+    transaction_id: int,
+    payload: TransactionWalletLink,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Review step for a legacy row the migration could not map: record which wallet it moved.
+
+    Balances are left alone, because the amount was already applied to some wallet when the
+    row was created; this only records which one.
+    """
+    transaction = owned_transaction(db, user, transaction_id)
+    if transaction.wallet_id is not None:
+        raise HTTPException(status_code=409, detail="Transakce už je přiřazená k účtu.")
+    wallet = resolve_booking_wallet(db, user, payload.wallet_id, None)
+    transaction.wallet_id = wallet.id
+    db.commit()
     return load_transaction(db, transaction_id, user.id)
 
 
@@ -1114,11 +1260,13 @@ def update_wallet(
     user.wallet_balance = payload.card_balance + payload.cash_balance
     if payload.expected_income is not None:
         user.expected_income = payload.expected_income
-    w_card = find_or_match_wallet(db, user.id, "Hlavní účet")
+    wallets = ensure_user_wallets(db, user)
+    w_card = match_user_wallet(wallets, "Hlavní účet")
     if w_card:
         w_card.balance = payload.card_balance
-    w_cash = find_or_match_wallet(db, user.id, "Hotovost")
-    if w_cash:
+    w_cash = match_user_wallet(wallets, "Hotovost")
+    # Without a cash wallet the cash figure has nowhere to go; never write it over another wallet
+    if w_cash and w_cash is not w_card:
         w_cash.balance = payload.cash_balance
     db.commit()
     db.refresh(user)
@@ -1397,15 +1545,8 @@ def update_bill_payment(
     is_now_paid = payload.last_paid is not None
 
     if is_now_paid and not was_paid_this_month:
-        delta = bill.amount if bill.kind == "income" else -bill.amount
-        wallet = find_or_match_wallet(db, user.id, bill.payment_method or "Hlavní účet")
-        if wallet:
-            wallet.balance += delta
-        user.wallet_balance += delta
-        if (wallet and wallet.name == "Hotovost") or bill.payment_method == "Hotovost":
-            user.cash_balance += delta
-        else:
-            user.card_balance += delta
+        wallet = resolve_booking_wallet(db, user, None, bill.payment_method or "Hlavní účet")
+        shift_wallet_balance(db, user, wallet.id, signed_amount(bill.amount, bill.kind))
 
         cat_id = bill.category_id
         if not cat_id:
@@ -1422,7 +1563,8 @@ def update_bill_payment(
                 amount=bill.amount,
                 kind=bill.kind,
                 note=f"Fixní {('příjem' if bill.kind == 'income' else 'výdaj')}: {bill.name}",
-                payment_method=wallet.name if wallet else (bill.payment_method or "Hlavní účet"),
+                payment_method=wallet.name,
+                wallet_id=wallet.id,
                 date=payload.last_paid,
                 category_id=cat_id,
                 user_id=user.id,
@@ -1431,28 +1573,27 @@ def update_bill_payment(
             db.add(tx)
 
     elif not is_now_paid and was_paid_this_month:
+        # Undo only this month's payment; earlier months stay paid
+        month_start = today.replace(day=1)
+        month_end = today.replace(day=monthrange(today.year, today.month)[1])
         txs = db.scalars(
             select(Transaction).where(
                 Transaction.user_id == user.id,
                 Transaction.recurring_bill_id == bill.id,
+                Transaction.date >= month_start,
+                Transaction.date <= month_end,
             )
         ).all()
+        if any(tx.wallet_id is None for tx in txs):
+            raise HTTPException(status_code=409, detail=NEEDS_WALLET_REVIEW)
         for tx in txs:
-            rev_delta = -tx.amount if tx.kind == "income" else tx.amount
-            wallet = find_or_match_wallet(db, user.id, tx.payment_method)
-            if wallet:
-                wallet.balance += rev_delta
-            user.wallet_balance += rev_delta
-            if (wallet and wallet.name == "Hotovost") or tx.payment_method == "Hotovost":
-                user.cash_balance += rev_delta
-            else:
-                user.card_balance += rev_delta
+            shift_wallet_balance(db, user, tx.wallet_id, -signed_amount(tx.amount, tx.kind))
             db.delete(tx)
 
     bill.active = payload.active
     bill.last_paid = payload.last_paid
+    refresh_user_balances(db, user)
     db.commit()
-    sync_user_wallets_and_balance(db, user)
     db.refresh(bill)
     if bill.category_id:
         bill.category = db.get(Category, bill.category_id)
@@ -1717,11 +1858,7 @@ def stats_report(
     user_wallets = sync_user_wallets_and_balance(db, user)
     wallet_report: list[WalletReportItem] = []
     for w in user_wallets:
-        w_txs = [
-            t for t in txs
-            if find_or_match_wallet(db, user.id, t.payment_method)
-            and find_or_match_wallet(db, user.id, t.payment_method).id == w.id
-        ]
+        w_txs = [t for t in txs if t.wallet_id == w.id]
         w_mov = sum(t.amount if t.kind == "income" else -t.amount for t in w_txs)
         wallet_report.append(
             WalletReportItem(

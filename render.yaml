@@ -12,6 +12,9 @@ services:
         value: sqlite:////var/data/budget.db
       - key: UPLOAD_DIR
         value: /var/data/uploads
+      # Render generates a random 256-bit value once and keeps it. If you ever set it by hand,
+      # generate it with secrets.token_urlsafe(48); the startup check cannot tell a random key
+      # from a predictable one.
       - key: JWT_SECRET
         generateValue: true
       - key: CORS_ORIGINS
@@ -23,6 +26,8 @@ services:
         value: /var/data/vapid_keys.json
       - key: GOOGLE_CLIENT_ID
         sync: false
+      # Private installation: only these e-mails may register or sign in. Without it (and without
+      # ALLOW_PUBLIC_REGISTRATION=true) the API refuses to start.
       - key: ALLOWED_EMAILS
         value: tobias9.svasek@gmail.com
     disk:
