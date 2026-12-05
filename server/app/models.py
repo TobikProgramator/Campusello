@@ -34,6 +34,9 @@ class Transaction(Base):
     category_id: Mapped[int] = mapped_column(ForeignKey("categories.id", ondelete="RESTRICT"))
     user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), index=True)
     recurring_bill_id: Mapped[Optional[int]] = mapped_column(ForeignKey("recurring_bills.id", ondelete="SET NULL"), nullable=True)
+    # The wallet whose balance this transaction moved. NULL only for legacy rows that could not be
+    # mapped unambiguously; those wait for the user to assign a wallet. payment_method keeps the label.
+    wallet_id: Mapped[Optional[int]] = mapped_column(ForeignKey("wallets.id", ondelete="RESTRICT"), nullable=True, index=True)
     category: Mapped[Category] = relationship(back_populates="transactions")
 
 

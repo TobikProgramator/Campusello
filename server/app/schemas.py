@@ -40,8 +40,14 @@ class TransactionCreate(BaseModel):
     kind: Kind
     note: str = Field(default="", max_length=160)
     payment_method: str = Field(default="Karta", max_length=50)
+    # Preferred over payment_method when given: names the wallet by its stable id.
+    wallet_id: Optional[int] = None
     date: date
     category_id: int
+
+
+class TransactionWalletLink(BaseModel):
+    wallet_id: int
 
 
 class TransactionOut(BaseModel):
@@ -52,6 +58,7 @@ class TransactionOut(BaseModel):
     kind: Kind
     note: str
     payment_method: str
+    wallet_id: Optional[int] = None
     date: date
     category_id: int
     category: CategoryOut
