@@ -25,7 +25,7 @@ jobs:
       - run: |
           python -m pip install --upgrade pip
           pip install -r requirements-dev.txt pytest
-      - run: pytest -q
+      - run: python -m pytest -q
 
   client:
     runs-on: ubuntu-latest
