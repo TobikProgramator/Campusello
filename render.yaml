@@ -26,10 +26,12 @@ services:
         value: /var/data/vapid_keys.json
       - key: GOOGLE_CLIENT_ID
         sync: false
-      # Private installation: only these e-mails may register or sign in. Without it (and without
-      # ALLOW_PUBLIC_REGISTRATION=true) the API refuses to start.
+      # Private installation: only these e-mails (comma-separated) may register or sign in.
+      # The value is not stored in this public file: set it in the Render dashboard
+      # (campusello-api > Environment). Without it (and without ALLOW_PUBLIC_REGISTRATION=true)
+      # the API refuses to start.
       - key: ALLOWED_EMAILS
-        value: tobias9.svasek@gmail.com
+        sync: false
     disk:
       name: campusello-data
       mountPath: /var/data
